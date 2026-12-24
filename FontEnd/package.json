@@ -9,7 +9,10 @@
   },
   "dependencies": {
     "@fontsource/noto-sans": "^5.2.0",
+    "@tesseract.js-data/eng": "1.0.0",
+    "@tesseract.js-data/vie": "1.0.0",
     "ejs": "^3.1.10",
-    "express": "^5.1.0"
+    "express": "^5.1.0",
+    "tesseract.js": "7.0.0"
   }
 }

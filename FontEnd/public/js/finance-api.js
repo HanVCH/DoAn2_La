@@ -1,7 +1,7 @@
 import { csrfHeaders } from './auth-api.js';
 import { financeZone } from './transaction-policy.mjs';
 import { categoryIconFor } from './category-icons.mjs';
-import { displayDate } from './finance-fields.js';
+import { displayDate, setMoneyInputStyle } from './finance-fields.js';
 
 export async function financeRequest(url, method = 'GET', body) {
   const response = await fetch(url,{
@@ -27,6 +27,7 @@ const defaultPreferences = {currency:'VND',numberStyle:'dots',cycleStartDay:1};
 let preferences = defaultPreferences, owner;
 export function setFinancePreferences(value,userId=owner) {
   preferences = {...defaultPreferences,...value};
+  setMoneyInputStyle(preferences.numberStyle);
   owner = userId;
 }
 export const financePreferences = ()=>preferences;
@@ -36,7 +37,7 @@ export const vnd = value => formatVnd(value,preferences.numberStyle);
 const times = new Intl.DateTimeFormat('vi-VN',{day:'2-digit',month:'2-digit',year:'2-digit',hour:'2-digit',minute:'2-digit',timeZone:financeZone});
 export const financeDate = displayDate;
 export const financeTime = value => times.format(new Date(value));
-export const kindLabel = kind => kind === 'income' ? 'Thu' : 'Chi';
+export const kindLabel = kind => kind === 'income' ? 'Thu' : kind === 'TRANSFER' ? 'Chuyển tiền nội bộ' : 'Chi';
 
 export function financeCategoryIcon(key,kind,name,color) {
   const namespace = 'http://www.w3.org/2000/svg';

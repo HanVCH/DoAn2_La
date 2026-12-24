@@ -12,16 +12,15 @@ async function login(page,email){
 }
 async function fillProfile(page){
   await expect(page.locator('#save-profile')).toBeEnabled();
-  await page.locator('#fullName').fill('Nguyễn Minh Anh');await page.locator('#birthDate').fill('15/05/01');await page.locator('#hometown').fill('Đà Nẵng');await page.locator('#monthlyIncome').fill('0');await page.locator('#usagePurpose').selectOption('other');await page.locator('#usagePurposeNote').fill('Dành dụm cho chuyến đi đầu tiên');
+  await page.locator('#fullName').fill('Nguyễn Minh Anh');await page.locator('#birthDate').fill('15/05/01');await page.locator('#hometown').selectOption('Đà Nẵng');await page.locator('#monthlyIncome').fill('0');await page.locator('#usagePurpose').selectOption('other');await page.locator('#usagePurposeNote').fill('Dành dụm cho chuyến đi đầu tiên');
 }
 async function mails(request,email){return(await request.get('/__test/mail?to='+encodeURIComponent(email))).json();}
 async function verifyEmail(page,request,email){
-  const mail=(await mails(request,email)).find(m=>m.text.includes('/onboarding/verify-email?'));
-  const link=mail.text.match(/https?:\/\/\S+\/onboarding\/verify-email\?token=\S+/)[0];
-  await page.goto(link);
-  await page.locator('form[action="/onboarding/verify-email"] button').click();
-  await expect(page.locator('h1')).toHaveText('Email đã xác thực');
-  await page.goto('/onboarding');
+  const mail=(await mails(request,email)).filter(m=>m.subject==='LÁ - Xác thực email').at(-1);
+  const otp=mail.text.match(/Mã xác thực email tài khoản LÁ: (\d{6})/)[1];
+  await page.locator('#otp').fill(otp);
+  await page.locator('#confirm-otp').click();
+  await expect(page.locator('#email-badge')).toHaveText('Đã xác thực');
 }
 
 test('return to login signs out from an empty or partially filled profile without submitting it',async({page})=>{
@@ -51,21 +50,21 @@ test('complete setup saves profile, resumes OTP after reload, enters home and sk
   await fillProfile(page);await expect(page.locator('#age-hint')).toContainText('Tuổi:');await expect(page.locator('#income-preview')).toHaveText('0 ₫ / tháng');
   await page.getByRole('button',{name:'Chọn ngày, tháng và năm'}).click();
   const picker=page.locator('.finance-date-picker');
-  await picker.getByLabel('Năm',{exact:true}).selectOption('2000');
+  await picker.getByLabel('Năm',{exact:true}).fill('2000');
   await picker.getByLabel('Tháng',{exact:true}).selectOption('02');
   await picker.getByLabel('Ngày',{exact:true}).selectOption('29');
   await picker.getByRole('button',{name:'Áp dụng'}).click();
   await expect(page.locator('#birthDate')).toHaveValue('29/02/00');
   await page.locator('#save-profile').click();await expect(page.locator('#saved-note')).toBeVisible();await page.reload();await expect(page.locator('#fullName')).toHaveValue('Nguyễn Minh Anh');await expect(page.locator('#monthlyIncome')).toHaveValue('0,00');await expect(page.locator('#purpose-note-field')).toBeVisible();
   await expect(page.locator('#verification-send-quota')).toContainText('5/5');
-  await page.locator('#send-otp').click();await expect(page.locator('#email-link-pending')).toBeVisible();await expect(page.locator('#send-otp')).toBeDisabled();
+  await page.locator('#send-otp').click();await expect(page.locator('#otp-form')).toBeVisible();await expect(page.locator('#send-otp')).toBeDisabled();
   await expect(page.locator('#verification-send-quota')).toContainText('4/5');
-  await page.reload();await expect(page.locator('#email-link-pending')).toBeVisible();
-  await expect(page.locator('#otp-form')).toBeHidden();await verifyEmail(page,request,email);await expect(page.locator('#email-badge')).toHaveText('Đã xác thực');await expect(page.locator('#phone-badge')).toHaveText('Chưa xác thực');
+  await page.reload();await expect(page.locator('#otp-form')).toBeVisible();
+  await expect(page.locator('#otp-form')).toBeVisible();await verifyEmail(page,request,email);await expect(page.locator('#email-badge')).toHaveText('Đã xác thực');await expect(page.locator('#phone-badge')).toHaveText('Chưa xác thực');
   await expect(page.locator('#complete-onboarding')).toBeEnabled();await page.locator('#complete-onboarding').click();await expect(page).toHaveURL('http://127.0.0.1:3100/dashboard');await expect(page.locator('#app-main h1')).toContainText('Nguyễn Minh Anh');
   expect((await page.request.get('/api/home')).status()).toBe(200);
   await expect(page.locator('#app-root')).toBeVisible();await page.locator('#account-toggle').click();await page.locator('#logout-button').click();await expect(page).toHaveURL(/\/login$/);await login(page,email);await expect(page).toHaveURL('http://127.0.0.1:3100/dashboard');
-  expect((await mails(request,email)).filter(m=>m.text.includes('/onboarding/verify-email?')).length).toBe(1);await page.goto('/onboarding');await expect(page).toHaveURL('http://127.0.0.1:3100/dashboard');
+  expect((await mails(request,email)).filter(m=>m.subject==='LÁ - Xác thực email').length).toBe(1);await page.goto('/onboarding');await expect(page).toHaveURL('http://127.0.0.1:3100/dashboard');
 });
 
 test('verification shows the daily cap instead of a long resend countdown',async({page})=>{
@@ -83,7 +82,7 @@ test('verification shows the daily cap instead of a long resend countdown',async
   const send=page.locator('#send-otp');
   await send.click();
   await expect(page.locator('#form-status')).toContainText('Thử lại sau.');
-  await expect(send).toHaveText('Gửi liên kết xác thực');
+  await expect(send).toHaveText('Gửi mã xác thực');
   await send.click();
   await expect(send).toHaveText('Hết lượt gửi hôm nay');
   await expect(send).toBeDisabled();
@@ -105,7 +104,7 @@ test('profile validation accepts zero and Complete saves valid edits before ente
   await page.locator('#monthlyIncome').fill('1234567,50');
   await expect(page.locator('#monthlyIncome')).toHaveValue('1.234.567,50');
   await page.locator('#monthlyIncome').fill('0');await page.locator('#usagePurposeNote').fill('Tiết kiệm');await page.locator('#save-profile').click();await expect(page.locator('#saved-note')).toBeVisible();
-  await page.locator('#send-otp').click();await expect(page.locator('#email-link-pending')).toBeVisible();await verifyEmail(page,request,email);await expect(page.locator('#email-badge')).toHaveText('Đã xác thực');
+  await page.locator('#send-otp').click();await expect(page.locator('#otp-form')).toBeVisible();await verifyEmail(page,request,email);await expect(page.locator('#email-badge')).toHaveText('Đã xác thực');
   await expect(page.locator('#complete-onboarding')).toBeEnabled();await page.locator('#fullName').fill('Hồ sơ vừa sửa');await expect(page.locator('#completion-hint')).toContainText('chưa lưu');
   await page.locator('#complete-onboarding').click();await expect(page).toHaveURL(/\/dashboard$/);await expect(page.locator('#app-main h1')).toContainText('Hồ sơ vừa sửa');
 });
@@ -130,7 +129,7 @@ test('missing delivery configuration is visible next to verification and complet
 test('completion server errors remain visible near the button and allow retry (failure response mock)',async({page,request})=>{
   const email='onboarding-retry-complete@test.com';await createAccount(page,email,'0906000007');await login(page,email);await expect(page).toHaveURL(/\/onboarding$/);
   await fillProfile(page);await page.locator('#save-profile').click();await expect(page.locator('#saved-note')).toBeVisible();
-  await page.locator('#send-otp').click();await expect(page.locator('#email-link-pending')).toBeVisible();await verifyEmail(page,request,email);await expect(page.locator('#email-badge')).toHaveText('Đã xác thực');
+  await page.locator('#send-otp').click();await expect(page.locator('#otp-form')).toBeVisible();await verifyEmail(page,request,email);await expect(page.locator('#email-badge')).toHaveText('Đã xác thực');
   await page.route('**/api/onboarding/complete',route=>route.fulfill({status:503,json:{success:false,code:'SERVICE_UNAVAILABLE',message:'Chưa thể hoàn tất. Vui lòng thử lại.',data:null}}));
   await page.locator('#complete-onboarding').click();await expect(page.locator('#completion-status')).toHaveText('Chưa thể hoàn tất. Vui lòng thử lại.');await expect(page.locator('#complete-onboarding')).toBeEnabled();await expect(page).toHaveURL(/\/onboarding$/);
   await page.unroute('**/api/onboarding/complete');await page.locator('#complete-onboarding').click();await expect(page).toHaveURL(/\/dashboard$/);

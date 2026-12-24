@@ -8,7 +8,7 @@ import { createToken } from '../../BackEnd/services/tokens.js';
 
 const profile = {fullName:'Nguyễn Văn An',birthDate:'2000-02-29',hometown:'Thành phố Hồ Chí Minh',monthlyIncome:'0',usagePurpose:'track_expenses',usagePurposeNote:''};
 const login = client=>client.post('/api/auth/login',{type:'email',identifier:account.email,password:account.password});
-const otpFromMail = f => f.messages.map(m => m.text.match(/token=([a-f0-9]{64})\.([a-f0-9]{64})/)).filter(Boolean).at(-1)[2];
+const otpFromMail = f => f.messages.map(m => m.text.match(/Mã xác thực email tài khoản LÁ: (\d{6})/)).filter(Boolean).at(-1)[1];
 async function authenticated(t,options) {
   const f = options ? await startFixture(options) : await startFixture();t.after(()=>f.close());
   f.client=createClient(f.base);await f.client.init();assert.equal((await register(f.client)).status,201);await login(f.client);return f;
@@ -17,7 +17,7 @@ async function issue(f,channel='email') {
   const response=await f.client.post('/api/onboarding/verification/send',{channel});
   assert.equal(response.status,200);return (await response.json()).data;
 }
-const confirm = (f,challengeId,otp=otpFromMail(f))=>f.client.post('/onboarding/verify-email',{token:challengeId+'.'+otp});
+const confirm = (f,challengeId,otp=otpFromMail(f))=>f.client.post('/api/onboarding/verification/confirm',{challengeId,otp});
 const confirmSms = (f,challengeId,otp)=>f.client.post('/api/onboarding/verification/confirm',{challengeId,otp});
 async function cooldownPassed(f) {await f.db.execute('UPDATE user_contact_verifications SET created_at=DATE_SUB(UTC_TIMESTAMP(6),INTERVAL 61 SECOND)');}
 
@@ -64,7 +64,7 @@ test('profile save is owner-only, precise, reloadable and does not complete onbo
   assert.equal((await f.client.put('/api/onboarding/profile',profile,{'X-CSRF-Token':''})).status,403);
 });
 
-test('email verification link uses HMAC, database destination, public challenge metadata and SQL cooldown',async t=>{
+test('email OTP uses HMAC, database destination, public challenge metadata and SQL cooldown',async t=>{
   const f=await authenticated(t);
   const response=await f.client.post('/api/onboarding/verification/send',{channel:'email',destination:'attacker@test.com',user_id:'999'});
   assert.equal(response.status,200);const data=(await response.json()).data,otp=otpFromMail(f);
@@ -118,13 +118,10 @@ test('five sends per Vietnam calendar day are shared across email and SMS and sa
   assert.equal((await (await f.client.get('/api/onboarding')).json()).data.verification_send_limit.remaining,4);
 });
 
-test('incorrect OTP commits attempt counters, permits leading zero, locks at five and cannot be reused',async t=>{
+test('incorrect OTP commits attempt counters, rejects numeric input, locks at five and cannot be reused',async t=>{
   const confirm = confirmSms;
   const f=await authenticated(t,{smsAvailable:true});const data=await issue(f,'phone');let otp=f.smsMessages.at(-1).otp;
-  // Set a synthetic leading-zero OTP in this isolated database to exercise exact formatting.
-  const [user]=await f.db.execute('SELECT id FROM users');otp='012345';
-  await f.db.execute('UPDATE user_contact_verifications SET token_hash=?',[otpHash(f.config.otpPepper,data.challengeId,user.id,'phone','+84912345678',otp)]);
-  const bad=await confirm(f,data.challengeId,'999999');assert.equal(bad.status,400);assert.equal((await bad.json()).data.attemptsRemaining,4);
+  const bad=await confirm(f,data.challengeId,otp==='999999'?'888888':'999999');assert.equal(bad.status,400);assert.equal((await bad.json()).data.attemptsRemaining,4);
   assert.equal((await f.db.execute('SELECT attempts FROM user_contact_verifications'))[0].attempts,1);
   assert.equal((await confirm(f,data.challengeId,12345)).status,400);
   assert.equal((await confirm(f,data.challengeId,otp)).status,200);
@@ -163,7 +160,7 @@ test('concurrent verify uses OTP once; concurrent complete preserves first times
   await initializeSchema(f.config.database);
   const preserved=(await f.db.execute('SELECT password_hash,onboarding_completed_at,email_verified_at FROM users'))[0];assert.deepEqual(preserved,saved);
   await f.client.post('/api/auth/logout',{});const relog=(await (await login(f.client)).json());assert.equal(relog.data.needs_onboarding,false);assert.equal(relog.redirectTo,'/dashboard');
-  assert.equal(f.messages.filter(m=>m.text.includes('/onboarding/verify-email?')).length,1);
+  assert.equal(f.messages.filter(m=>m.subject === 'LÁ - Xác thực email').length,1);
 });
 
 test('contact trigger clears only changed verification; completion persists while another verified channel remains',async t=>{

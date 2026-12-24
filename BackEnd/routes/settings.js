@@ -7,25 +7,18 @@ import { listCategories, resetCategories, saveCategory, seedCategories } from '.
 import { getOnboardingState } from '../services/onboarding.js';
 import { hashPassword, verifyPassword } from '../services/passwords.js';
 import { defaultPreferences, readPreferences } from '../services/preferences.js';
+import { backupTables, restoreFinance } from '../services/finance-backup.js';
 import { passwordInput } from '../validators/auth.js';
+import { getWallet, listWallets } from '../services/wallets.js';
+import { methodByKind, paymentMethods } from '../services/payment-methods.js';
 
 async function readSettings(db,user) {
   const [preferences,categories,profile] = await Promise.all([readPreferences(db,user),listCategories(db,user),getOnboardingState(db,user)]);
   const {full_name,birth_date,hometown,monthly_income,usage_purpose,usage_purpose_note} = profile;
-  return {preferences,categories,profile:{fullName:full_name,birthDate:birth_date,hometown,monthlyIncome:monthly_income,
+  return {preferences,categories,wallets:await listWallets(db,user),profile:{fullName:full_name,birthDate:birth_date,hometown,monthlyIncome:monthly_income,
     usagePurpose:usage_purpose,usagePurposeNote:usage_purpose_note}};
 }
 
-const backupTables = {
-  categories:['finance_categories','id,kind,name,icon,color,hidden_at,default_key'],
-  wallets:['finance_wallets','id,name,kind,opening_amount,credit_limit,payment_due,note,archived_at'],
-  transactions:['finance_transactions','id,kind,amount,wallet_id,category_id,transaction_date,note,revision,deleted_at'],
-  transactionHistory:['finance_transaction_history','id,transaction_id,action,before_state,after_state,changed_at'],
-  walletMovements:['finance_wallet_movements','id,wallet_id,related_wallet_id,operation_key AS movement_group,kind,delta,movement_date,note,created_at'],
-  budgets:['finance_budgets','id,category_id,period,base_amount,carry_amount,threshold,auto_renew'],
-  goals:['finance_goals','id,name,target_amount,saved_amount,due_date,note,deleted_at'],
-  profile:['user_profiles','full_name,birth_date,hometown,monthly_income,usage_purpose,usage_purpose_note'],
-};
 
 export function createSettingsRouter({db,config}) {
   const router = Router(), limiter = createRateLimiter();
@@ -50,9 +43,21 @@ export function createSettingsRouter({db,config}) {
     }
     if (currency!=='VND') throw new ApiError(400,'CURRENCY_UNAVAILABLE','LÁ hiện hiển thị VND vì chưa có nguồn tỷ giá quy đổi.');
     const user = request.authUser.id;
-    await write(user,tx=>tx.execute(`INSERT INTO user_finance_settings(user_id,number_style,cycle_start_day) VALUES (?,?,?)
-      ON DUPLICATE KEY UPDATE number_style=VALUES(number_style),cycle_start_day=VALUES(cycle_start_day)`,[user,numberStyle,cycleStartDay]));
-    reply(response,200,'PREFERENCES_SAVED','Đã lưu tùy chọn hiển thị.',{currency,numberStyle,cycleStartDay});
+    const preferences=await write(user,async tx=>{
+      const previous=await readPreferences(tx,user);
+      const defaultWalletId=request.body.defaultWalletId===undefined?previous.defaultWalletId||null:request.body.defaultWalletId||null;
+      const defaultPaymentMethod=request.body.defaultPaymentMethod===undefined?previous.defaultPaymentMethod||null:request.body.defaultPaymentMethod||null;
+      if(defaultPaymentMethod&&!paymentMethods.includes(defaultPaymentMethod))throw new ApiError(400,'SETTINGS_INVALID','Chọn hình thức thanh toán hợp lệ.');
+      if(defaultWalletId){
+        if(typeof defaultWalletId!=='string'||!/^\d{1,20}$/.test(defaultWalletId))throw new ApiError(400,'SETTINGS_INVALID','Chọn ví mặc định hợp lệ.');
+        const wallet=await getWallet(tx,user,defaultWalletId);
+        if(wallet.archivedAt||(defaultPaymentMethod&&methodByKind[wallet.kind]!==defaultPaymentMethod))throw new ApiError(400,'SETTINGS_INVALID','Ví mặc định phải đang hoạt động và phù hợp hình thức thanh toán.');
+      }
+      await tx.execute(`INSERT INTO user_finance_settings(user_id,number_style,cycle_start_day,default_wallet_id,default_payment_method) VALUES (?,?,?,?,?)
+        ON DUPLICATE KEY UPDATE number_style=VALUES(number_style),cycle_start_day=VALUES(cycle_start_day),default_wallet_id=VALUES(default_wallet_id),default_payment_method=VALUES(default_payment_method)`,[user,numberStyle,cycleStartDay,defaultWalletId,defaultPaymentMethod]);
+      return readPreferences(tx,user);
+    });
+    reply(response,200,'PREFERENCES_SAVED','Đã lưu tùy chọn hiển thị.',preferences);
   });
 
   async function category(request,response) {
@@ -105,13 +110,27 @@ export function createSettingsRouter({db,config}) {
   router.get('/backup',async(request,response)=>{
     const user = request.authUser.id;
     const data = await db.transaction(async tx=>{
-      const sections = await Promise.all(Object.entries(backupTables).map(async ([key,[table,columns]])=>[
-        key,await tx.execute(`SELECT ${columns} FROM ${table} WHERE user_id=?`,[user]),
-      ]));
+      await lockBudgetOwner(tx,user);
+      const sections = await Promise.all(Object.entries(backupTables).map(async ([key,[table,columns]])=>{
+        const fields=columns.split(',').map(column=>/(_at|_date|payment_due|first_due|last_due|paid_on|recorded_on|^period)$/.test(column)?`CAST(${column} AS CHAR) AS ${column}`:column).join(',');
+        const alive=key==='obligations' ? ' AND deleted_at IS NULL' : '';
+        return [key,await tx.execute(`SELECT ${fields} FROM ${table} WHERE user_id=?${alive}${key==='profile'?'':' ORDER BY id'}`,[user])];
+      }));
       return {...Object.fromEntries(sections),preferences:await readPreferences(tx,user)};
     });
     const exportedAt = new Date().toISOString();
-    response.attachment(`la-sao-luu-${exportedAt.slice(0,10)}.json`).json({version:1,exportedAt,data});
+    response.attachment(`la-sao-luu-${exportedAt.slice(0,10)}.json`).json({version:2,exportedAt,data});
+  });
+  router.post('/restore',async(request,response)=>{
+    const result=await write(request.authUser.id,async tx=>{
+      try{return await restoreFinance(tx,request.authUser.id,request.body);}
+      catch(error){
+        if(error instanceof ApiError)throw error;
+        if(error instanceof SyntaxError||error.code?.startsWith('ER_'))throw new ApiError(400,'BACKUP_INVALID','B?n sao l?u kh?ng h?p l?; kh?ng c? d? li?u n?o ???c kh?i ph?c.');
+        throw error;
+      }
+    });
+    reply(response,200,'BACKUP_RESTORED','?? kh?i ph?c d? li?u t?i ch?nh.',result);
   });
   return router;
 }

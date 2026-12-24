@@ -3,6 +3,7 @@
 .finance-date-field > button,.finance-date-picker > button { padding: 5px; border: 0; border-radius: 5px; background: var(--sage-background); color: var(--text-primary); font: inherit; font-size: 12px; cursor: pointer; }
 .finance-date-field:has(input:disabled) > button { opacity: .45; cursor: default; }
 .finance-date-picker { position: absolute; top: 100%; inset-inline-start: 0; z-index: 3; display: flex; flex-wrap: wrap; align-items: center; gap: 4px; width: min(230px,calc(100vw - 75px)); padding: 6px; border: 1px solid var(--border-color); border-radius: 8px; background: var(--surface); box-shadow: 0 3px 10px #233c3218; }
-.finance-date-picker select { flex: 1; min-width: 0; border: 1px solid var(--border-color); border-radius: 5px; padding: 3px; color: var(--text-primary); background: var(--surface); font: inherit; }
-.finance-fields .finance-date-picker select { width: auto; padding: 4px; }
+.finance-date-picker select,.finance-date-picker input { flex: 1; min-width: 0; border: 1px solid var(--border-color); border-radius: 5px; padding: 3px; color: var(--text-primary); background: var(--surface); font: inherit; }
+.finance-fields .finance-date-picker select,.finance-fields .finance-date-picker input { width: auto; padding: 4px; }
+.finance-date-picker input[type="number"] { flex: 1.5; }
 .input-wrapper .finance-date-field { height: 100%; padding-right: 6px; }

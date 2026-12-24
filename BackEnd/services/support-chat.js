@@ -3,7 +3,7 @@ import { ApiError } from '../middleware/errors.js';
 // Only these static help entries can become provider input.
 const help = [
   [/quen mat khau|khoi phuc mat khau|dat lai mat khau/, 'Làm gì khi quên mật khẩu?', 'Ở trang Đăng nhập, chọn Quên mật khẩu, nhập email hoặc số điện thoại đã đăng ký và mở liên kết khôi phục gửi về email.'],
-  [/otp|xac thuc|xac minh|khong nhan.*(?:mail|ma)|gui lai.*(?:mail|ma)/, 'Làm gì khi chưa nhận được email xác thực hoặc OTP?', 'Trong Hoàn tất hồ sơ, email xác thực dùng liên kết gửi tới email đăng ký. Kiểm tra địa chỉ, thư rác và thời gian gửi lại hiển thị. SMS dùng mã khi có cấu hình. Trợ lý không tra được trạng thái gửi thực tế.'],
+  [/otp|xac thuc|xac minh|khong nhan.*(?:mail|ma)|gui lai.*(?:mail|ma)/, 'Làm gì khi chưa nhận được email xác thực hoặc OTP?', 'Trong Hoàn tất hồ sơ, nhập mã OTP 6 chữ số gửi tới email đăng ký hoặc SMS. Kiểm tra địa chỉ, thư rác và thời gian gửi lại hiển thị. Mã có hiệu lực 5 phút. Trợ lý không tra được trạng thái gửi thực tế.'],
   [/ngan sach|han muc chi/, 'Cách tạo ngân sách?', 'Mở Ngân sách, chọn tháng và năm, bấm Tạo ngân sách, chọn danh mục chi, nhập hạn mức, ngưỡng cảnh báo rồi lưu. Tự động gia hạn là tùy chọn và chỉ chuyển phần dư dương.'],
   [/chuyen (?:tien|vi)|thanh toan the|tra no the|dieu chinh so du|vi cua toi|tao vi|them vi|du no/, 'Quản lý ví và số dư như thế nào?', 'Ví của tôi quản lý tiền mặt, ngân hàng, ví điện tử và thẻ tín dụng. Có Điều chỉnh số dư, Chuyển ví và Thanh toán thẻ. Mua bằng thẻ được tính chi tại thời điểm mua.'],
   [/muc tieu|hu chi tieu|tien vao hu/, 'Cách quản lý hũ chi tiêu?', 'Trong Mục tiêu, chọn Tạo hũ chi tiêu, nhập tên và số tiền mục tiêu. Chọn thêm tiền vào hũ để cộng vào số tiền đã dành và cập nhật tiến độ.'],

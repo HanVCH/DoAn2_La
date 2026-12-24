@@ -99,7 +99,7 @@ test('only one concurrent reset succeeds; reuse, old passwords and old cookies f
 test('SQL transaction failure rolls back password and token consumption together', async t => {
   const f=await setup(t); await register(f.client); await requestReset(f);
   const raw=lastResetToken(f); const [before]=await f.db.execute('SELECT password_hash FROM users');
-  await f.db.execute("CREATE TRIGGER fail_token_update BEFORE UPDATE ON password_reset_tokens FOR EACH ROW SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='TEST_ROLLBACK'");
+  await f.ddl("CREATE TRIGGER fail_token_update BEFORE UPDATE ON password_reset_tokens FOR EACH ROW SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='TEST_ROLLBACK'");
   const response=await f.client.post('/api/auth/reset-password',body(raw)); assert.equal(response.status,503);
   assert.equal((await f.db.execute('SELECT password_hash FROM users'))[0].password_hash,before.password_hash);
   assert.equal((await f.db.execute('SELECT used_at FROM password_reset_tokens'))[0].used_at,null);

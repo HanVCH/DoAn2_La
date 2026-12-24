@@ -8,12 +8,20 @@
           <option value="<%= String(month).padStart(2,'0') %>">Tháng <%= month %></option>
         <% } %>
       </select></div>
-      <div><label for="report-year">Năm</label><select id="report-year" data-year data-min="1000" required></select></div>
+      <div><label for="report-year">Năm</label><input id="report-year" type="number" data-year min="1000" max="9999" required></div>
+      <label>Ví<select id="report-wallet"><option value="">Tất cả ví</option></select></label>
+      <label>Hình thức thanh toán<select id="report-method"><option value="">Tất cả</option><option value="CASH">Tiền mặt</option><option value="BANK_TRANSFER">Chuyển khoản</option><option value="E_WALLET">Ví điện tử</option><option value="CREDIT_CARD">Thẻ tín dụng</option></select></label>
     </div>
   </fieldset>
   <p role="status" data-finance-status>Đang tải báo cáo…</p>
   <button class="button" id="report-retry" type="button" hidden>Thử lại</button>
   <div class="finance-stack" id="report-data" hidden>
+    <section class="app-card report-panel"><h2>Phân bổ tài sản hiện tại</h2><div class="asset-allocation" data-asset-allocation></div></section>
+    <section class="app-card report-panel"><h2>Thu chi theo hình thức thanh toán</h2><ul class="finance-list" id="report-payment-items"></ul></section>
+    <details class="app-card report-panel"><summary>Thu chi theo ngày</summary><ul class="finance-list" id="report-daily-items"></ul></details>
+    <details class="app-card report-panel"><summary id="report-year-title">Thu chi theo năm</summary><ul class="finance-list" id="report-yearly-items"></ul></details>
+    <section class="app-card report-panel" id="report-balance" hidden><h2>Biến động số dư của ví đã chọn</h2><ul class="finance-list" id="report-balance-items"></ul></section>
+    <section class="app-card report-panel"><h2>Chuyển tiền nội bộ trong kỳ</h2><ul class="finance-list" id="report-transfer-items"></ul><a class="button" href="<%= navigation.transactions %>?kind=TRANSFER">Xem lịch sử chuyển tiền</a></section>
     <section class="app-card report-panel" aria-labelledby="report-expense-title">
       <div class="report-heading">
         <div><h2 id="report-expense-title">Chi tiêu theo danh mục</h2><p id="report-range"></p><p id="report-as-of" hidden></p></div>

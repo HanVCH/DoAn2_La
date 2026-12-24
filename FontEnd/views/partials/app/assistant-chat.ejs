@@ -1,0 +1,33 @@
+<div class="assistant-chat" id="assistant-chat">
+  <button class="assistant-launcher" type="button" aria-label="Mở Trợ lý LÁ" aria-controls="assistant-panel" aria-expanded="false">
+    <%- include('assistant-leaf') %>
+  </button>
+  <section class="assistant-panel" id="assistant-panel" role="dialog" aria-labelledby="assistant-title" aria-hidden="true" inert>
+    <header class="assistant-header">
+      <span class="assistant-avatar"><%- include('assistant-leaf') %></span>
+      <div><h2 id="assistant-title" tabindex="-1">Trợ lý LÁ</h2><p>Hỗ trợ tài chính cá nhân</p></div>
+      <button class="assistant-close" type="button" data-assistant-close aria-label="Thu gọn Trợ lý LÁ">−</button>
+    </header>
+    <div class="assistant-thread" role="log" aria-label="Cuộc trò chuyện" tabindex="0">
+      <p class="assistant-bubble">Bạn muốn xem gì hôm nay? Chọn một mục bên dưới hoặc nhập câu hỏi cho LÁ.</p>
+      <div class="assistant-messages"></div>
+    </div>
+    <div class="assistant-feedback">
+      <p class="assistant-loading" role="status" hidden><span aria-hidden="true"><i></i><i></i><i></i></span>Đang trả lời…</p>
+      <p data-assistant-error role="alert" hidden></p>
+      <button type="button" class="assistant-retry" hidden>Thử lại</button>
+    </div>
+    <div class="assistant-suggestions" role="group" aria-labelledby="assistant-quick-title">
+      <span id="assistant-quick-title" class="assistant-quick-title">Xem nhanh</span>
+      <button type="button">Thu chi tháng này</button>
+      <button type="button">Giao dịch gần đây</button>
+      <button type="button">Số dư các ví</button>
+      <button type="button">Ngân sách sắp vượt</button>
+      <button type="button">Tiến độ tiết kiệm</button>
+    </div>
+    <form class="assistant-form">
+      <input id="assistant-question" type="text" maxlength="500" enterkeyhint="send" autocomplete="off" aria-label="Nhập câu hỏi" placeholder="Nhập câu hỏi về LÁ…">
+      <button class="assistant-send" type="submit" aria-label="Gửi câu hỏi"><%- include('icon',{name:'arrow-right'}) %></button>
+    </form>
+  </section>
+</div>

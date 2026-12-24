@@ -33,31 +33,31 @@ test('ledger updates wallet and both months after edit, and preserves history af
   assert.equal((await client.post(api+'/options',{resource:'category',name:'Icon lạ',kind:'expense',icon:'missing'})).status,400);
   await expectData(await client.post(api+'/options',{resource:'wallet',name:'Ngân hàng'}),201);
   const second=(await expectData(await client.get(api+'/options'))).wallets.find(wallet=>wallet.name==='Ngân hàng').id;
-  const common={walletId:ids.wallet,date:'2026-11-10'};
+  const common={walletId:ids.wallet,date:'2024-11-10'};
   const income=await create(client,{...common,kind:'income',categoryId:ids.income,amount:'9007199254740993',note:'Lương'});
   const expense=await create(client,{...common,kind:'expense',categoryId:coffee.id,amount:'50000',note:'Mua đồ'});
   assert.equal(expense.categoryIcon,'coffee');
   assert.equal(income.amount,'9007199254740993');
-  let nov=await summary(client,'2026-11');
-  assert.deepEqual(nov.daily,[{date:'2026-11-10',income:'9007199254740993',expense:'50000'}]);
+  let nov=await summary(client,'2024-11');
+  assert.deepEqual(nov.daily,[{date:'2024-11-10',income:'9007199254740993',expense:'50000'}]);
   assert.equal(nov.balance,'9007199254690993');
   assert.equal(nov.spending.find(c=>c.id===coffee.id).spent,'50000');
   const edited=await expectData(await client.put(api+'/'+expense.id,{
-    ...common,kind:'income',categoryId:ids.income,walletId:second,date:'2026-12-10',amount:'70000',revision:expense.revision,
+    ...common,kind:'income',categoryId:ids.income,walletId:second,date:'2024-12-10',amount:'70000',revision:expense.revision,
   }));
   assert.equal((await client.put(api+'/'+expense.id,{...common,kind:'expense',categoryId:ids.expense,amount:'1',revision:expense.revision})).status,409);
-  nov=await summary(client,'2026-11');
-  const dec=await summary(client,'2026-12');
+  nov=await summary(client,'2024-11');
+  const dec=await summary(client,'2024-12');
   assert.equal(nov.totals.expense,'0');
   assert.equal(nov.spending.find(c=>c.id===coffee.id).spent,'0');
   assert.equal(dec.totals.income,'70000');
-  assert.deepEqual(dec.daily,[{date:'2026-12-10',income:'70000',expense:'0'}]);
+  assert.deepEqual(dec.daily,[{date:'2024-12-10',income:'70000',expense:'0'}]);
   assert.equal(dec.wallets.find(w=>w.id===second).balance,'70000');
   assert.equal(dec.wallets.find(w=>w.id===ids.wallet).balance,'9007199254740993');
   await expectData(await client.delete(api+'/'+expense.id,{revision:edited.revision}));
-  assert.equal((await summary(client,'2026-12')).totals.income,'0');
-  assert.deepEqual((await summary(client,'2026-12')).daily,[]);
-  assert.equal((await summary(client,'2026-12')).wallets.find(w=>w.id===second).balance,'0');
+  assert.equal((await summary(client,'2024-12')).totals.income,'0');
+  assert.deepEqual((await summary(client,'2024-12')).daily,[]);
+  assert.equal((await summary(client,'2024-12')).wallets.find(w=>w.id===second).balance,'0');
   const history=await expectData(await client.get(api+'/'+expense.id+'/history'));
   assert.deepEqual(history.map(h=>h.action),['delete','update','create']);
   assert.equal(history[1].beforeState.walletId,ids.wallet);
@@ -80,8 +80,27 @@ test('combines all filters, sorts before pagination and reads do not change the 
   assert.equal(first.matchesFilter,false);
   assert.deepEqual(first.items.map(tx=>Number(tx.amount)),Array.from({length:15},(_,i)=>i+1));
   assert.deepEqual(second.items.map(tx=>tx.amount),['16','17']);
+  const located=await expectData(await client.get(path+'&sort=amountAsc&matchId='+second.items[0].id));
+  assert.equal(located.matchesFilter,true);
+  assert.equal(located.page,2);
+  assert.deepEqual(located.items.map(tx=>tx.id),second.items.map(tx=>tx.id));
   assert.equal((await expectData(await client.get(path+'&sort=amountDesc'))).items[0].amount,'17');
   assert.deepEqual(await summary(client,'2026-11'),before);
+});
+
+test('finds transactions by note or category and combines the term with other filters',async t=>{
+  const f=await setup(t), client=f.client;
+  const ids=await profile(f,client);
+  const category=await expectData(await client.post(api+'/options',{resource:'category',kind:'expense',name:'Test'}),201);
+  const common={walletId:ids.wallet,date:'2025-11-21',amount:'15000'};
+  const byCategory=await create(client,{...common,kind:'expense',categoryId:category.id});
+  const byNote=await create(client,{...common,kind:'expense',categoryId:ids.expense,note:'Mua đồ test'});
+  const salary=await create(client,{...common,kind:'income',categoryId:ids.income,note:'Tháng 11'});
+  const search=async (q,filters={})=>(await expectData(await client.get(api+'?'+new URLSearchParams({q,...filters})))).items.map(item=>item.id);
+  assert.deepEqual(await search('  TEST  '),[byNote.id,byCategory.id]);
+  assert.deepEqual(await search('Lương'),[salary.id]);
+  assert.deepEqual(await search('Test',{categoryId:category.id}),[byCategory.id]);
+  assert.deepEqual(await search('Test',{kind:'income'}),[]);
 });
 
 test('rejects foreign ownership and rolls back writes when audit cannot be saved',async t=>{
@@ -104,7 +123,7 @@ test('rejects foreign ownership and rolls back writes when audit cannot be saved
   assert.equal((await other.delete(api+'/'+item.id,{})).status,404);
   assert.equal((await first.post(api,{...body,walletId:foreign.wallet,categoryId:foreign.expense})).status,400);
   assert.equal((await first.post(api,{...body,amount:1})).status,400);
-  await f.db.execute("CREATE TRIGGER fail_finance_history BEFORE INSERT ON finance_transaction_history FOR EACH ROW SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='AUDIT_WRITE_TEST'");
+  await f.ddl("CREATE TRIGGER fail_finance_history BEFORE INSERT ON finance_transaction_history FOR EACH ROW SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='AUDIT_WRITE_TEST'");
   assert.equal((await first.post(api,body)).status,503);
   assert.equal((await first.put(api+'/'+item.id,{...body,amount:'99'})).status,503);
   assert.equal((await first.delete(api+'/'+item.id,{})).status,503);
@@ -121,7 +140,8 @@ test('spending jars keep precise manual savings, scope every operation to the ow
   const other=createClient(f.base);
   await profile(f,other,{...account,email:'other-goals@example.test',phone:'0971234567'});
   const api='/api/goals';
-  const jar={name:'  Du lịch  ',targetAmount:'5000000',dueDate:'2028-02-29',note:'  Vé và chỗ ở  '};
+  const tomorrow=localFinanceDate(new Date(Date.now()+86_400_000));
+  const jar={name:'  Du lịch  ',targetAmount:'5000000',dueDate:tomorrow,note:'  Vé và chỗ ở  '};
   for (const invalid of [{name:' '},{targetAmount:'0'},{dueDate:'2027-02-29'},{note:'X'.repeat(501)},{savedAmount:'1'}]) {
     assert.equal((await owner.post(api,{...jar,...invalid})).status,400);
   }
@@ -143,7 +163,10 @@ test('spending jars keep precise manual savings, scope every operation to the ow
   assert.equal(edited.savedAmount,saved.savedAmount);
   assert.equal(edited.dueDate,null);
   assert.equal(edited.note,null);
-  assert.deepEqual(await expectData(await owner.get(api)),[edited]);
+  assert.deepEqual(await expectData(await owner.get(api)),[{
+    ...edited,
+    savedBySource:{cash:'0',bank:'0',otherWallets:'0',unallocated:saved.savedAmount},
+  }]);
   assert.deepEqual((await summary(owner,'2026-11')).goals,[edited]);
   assert.equal((await summary(owner,'2026-11')).balance,'0');
   await expectData(await owner.delete(url,{}));
@@ -153,6 +176,26 @@ test('spending jars keep precise manual savings, scope every operation to the ow
   const [archived]=await f.db.execute('SELECT deleted_at,saved_amount FROM finance_goals WHERE id=?',[created.id]);
   assert.ok(archived.deleted_at);
   assert.equal(archived.saved_amount,saved.savedAmount);
+});
+
+test('goal deadlines start today and existing expired deadlines can be kept',async t=>{
+  const f=await setup(t), client=f.client;
+  await profile(f,client);
+  const now=Date.now();
+  const today=localFinanceDate(new Date(now));
+  const yesterday=localFinanceDate(new Date(now-86_400_000));
+  const fields={name:'Hạn hôm nay',targetAmount:'1000000'};
+  assert.equal((await client.post('/api/goals',{...fields,dueDate:yesterday})).status,400);
+  const goal=await expectData(await client.post('/api/goals',{...fields,dueDate:today}),201);
+  assert.equal(goal.dueDate,today);
+  const url='/api/goals/'+goal.id;
+  assert.equal((await client.put(url,{...fields,dueDate:yesterday})).status,400);
+  assert.equal((await expectData(await client.get(url))).dueDate,today);
+  await f.db.execute('UPDATE finance_goals SET due_date=? WHERE id=?',[yesterday,goal.id]);
+  const edited=await expectData(await client.put(url,{...fields,name:'Hạn cũ',dueDate:yesterday}));
+  assert.equal(edited.dueDate,yesterday);
+  assert.equal(edited.name,'Hạn cũ');
+  assert.equal((await expectData(await client.put(url,{...fields,dueDate:today}))).dueDate,today);
 });
 
 test('wallets reconcile transactions, adjustments, transfer and credit payments in one ledger',async t=>{
@@ -210,7 +253,7 @@ test('wallets reconcile transactions, adjustments, transfer and credit payments 
   await profile(f,other,{...account,email:'other-wallet@example.test',phone:'0971234567'});
   assert.equal((await other.get(`${api}/${cash.id}/history`)).status,404);
   assert.equal((await other.post(`${api}/${cash.id}/adjustments`,{actual:'0',expectedBalance:'880000',reason:'Đối chiếu'})).status,404);
-  await f.db.execute(`CREATE TRIGGER fail_second_wallet_leg BEFORE INSERT ON finance_wallet_movements FOR EACH ROW
+  await f.ddl(`CREATE TRIGGER fail_second_wallet_leg BEFORE INSERT ON finance_wallet_movements FOR EACH ROW
     BEGIN IF NEW.kind='transfer' AND NEW.delta>0 THEN SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='WALLET_LEG_TEST'; END IF; END`);
   const failure={...transfer,requestId:randomUUID()};
   assert.equal((await move('transfer',failure)).status,503);
@@ -333,7 +376,7 @@ test('settings keep category links and account data and apply day 31 to report a
   assert.equal(backupResponse.status,200);
   assert.match(backupResponse.headers.get('content-disposition'),/attachment;.*\.json/);
   const backup=await backupResponse.json();
-  assert.equal(backup.version,1);
+  assert.equal(backup.version,2);
   assert.ok(Date.parse(backup.exportedAt));
   assert.equal(backup.data.transactions.length,4);
   assert.ok(backup.data.categories.some(item=>item.id===custom.id));

@@ -1,5 +1,6 @@
 import { isVnd, localFinanceDate } from './transaction-policy.mjs';
-import { financeForm, setFieldValue } from './finance-fields.js';
+import { fieldValue, financeForm, setFieldValue } from './finance-fields.js';
+import { debtLabels, walletLabels as types } from './wallet-ui.js';
 import { element, financeDate, financeRequest, notifyFinanceChanged, onFinanceSession, vnd } from './finance-api.js';
 
 const api = '/api/wallets';
@@ -7,13 +8,12 @@ const byId = id=>document.getElementById(id);
 const editor = byId('wallet-editor'), adjust = byId('wallet-adjust'), operation = byId('wallet-operation');
 const archive = byId('wallet-archive'), history = byId('wallet-history');
 const historyForm = byId('wallet-history-filter');
-const types = {cash:'Tiền mặt',bank:'Tài khoản ngân hàng',ewallet:'Ví điện tử',credit:'Thẻ tín dụng'};
-const moves = {income:'Thu',expense:'Chi',transfer:'Chuyển ví',adjustment:'Điều chỉnh số dư',payment:'Thanh toán thẻ'};
+const moves = {income:'Thu',expense:'Chi',transfer:'Chuyển ví',adjustment:'Điều chỉnh số dư',payment:'Thanh toán thẻ',obligation:'Tiền gốc vay và cho mượn'};
 const signed = value=>BigInt(value)>0n ? '+'+vnd(value) : vnd(value);
 const actualLabel = wallet=>wallet.kind==='credit' ? 'Dư nợ' : 'Số dư';
 const validMoney = (value,credit)=>credit ? isVnd(value) : /^(?:0|-?[1-9]\d{0,17})$/.test(value);
 let wallets = [], listVersion = 0, historyVersion = 0, historyPage = 1, query = new URLSearchParams();
-let selected, historyWallet, expectedBalance, operationKind, lastOperation;
+let selected, historyWallet, expectedBalance, operationKind, lastOperation, deleting=false;
 
 function message(node,text='') {
   node.textContent = text;
@@ -31,6 +31,8 @@ function walletCard(wallet) {
   const card = element('li',undefined,'app-card wallet-card');
   const heading = element('div',undefined,'wallet-card-heading');
   heading.append(element('h2',wallet.name),element('small',types[wallet.kind]));
+  const icon=document.createElementNS('http://www.w3.org/2000/svg','svg');icon.setAttribute('viewBox','0 0 24 24');icon.setAttribute('class','wallet-kind-icon');icon.setAttribute('aria-hidden','true');
+  const path=document.createElementNS(icon.namespaceURI,'path');path.setAttribute('d',wallet.kind==='bank'?'M3 9h18L12 3 3 9Zm2 3v7m5-7v7m4-7v7m5-7v7M3 22h18':wallet.kind==='credit'?'M3 6h18v14H3V6Zm0 5h18M6 16h4':wallet.kind==='ewallet'?'M7 2h10v20H7V2Zm4 17h2':'M3 6h18v15H3V6Zm0 0 14-3v3m-2 6h6v4h-6v-4Z');icon.append(path);heading.prepend(icon);
   const balance = element('div',undefined,'wallet-card-balance');
   balance.append(element('span',`${actualLabel(wallet)} hiện tại`),element('strong',vnd(wallet.balance)));
   const actions = element('div',undefined,'finance-actions wallet-card-actions');
@@ -39,7 +41,11 @@ function walletCard(wallet) {
     actions.append(button(wallet.kind==='credit' ? 'Điều chỉnh dư nợ' : 'Điều chỉnh số dư',()=>openAdjust(wallet)),button('Sửa ví',()=>openEditor(wallet)));
   }
   actions.append(button(wallet.archivedAt ? 'Khôi phục' : 'Lưu trữ',()=>openArchive(wallet)));
+  if(wallet.canDelete)actions.append(button('Xóa ví',()=>openArchive(wallet,true)));
   card.append(heading,balance);
+  card.append(element('p',`Khả dụng ${vnd(wallet.availableBalance)} · Đã dành cho mục tiêu ${vnd(wallet.reservedAmount)}`));
+  const flows=element('p',undefined,'wallet-flows');flows.append(element('span',`Nhận vào +${vnd(wallet.receivedTotal)}`,'amount-income'),element('span',`Chuyển đi −${vnd(wallet.sentTotal)}`,'amount-expense'));card.append(flows);
+  if(wallet.createdAt)card.append(element('small',`Tạo ngày ${financeDate(String(wallet.createdAt).slice(0,10))}`));
   if (wallet.kind==='credit') {
     card.append(element('p',`Có thể chi thêm ${vnd(wallet.creditAvailable)} · Hạn mức thẻ ${vnd(wallet.creditLimit)}`));
     if (wallet.paymentDue) card.append(element('p',`Đến hạn ${financeDate(wallet.paymentDue)}`));
@@ -60,11 +66,18 @@ async function load() {
     const active = wallets.filter(wallet=>!wallet.archivedAt);
     const archived = wallets.filter(wallet=>wallet.archivedAt);
     for (const [key,value] of Object.entries(data.totals)) byId('wallet-'+key).textContent = vnd(value);
+    const breakdown=byId('wallet-debt-breakdown');
+    breakdown.replaceChildren(...Object.entries(debtLabels).filter(([key])=>data.debtBreakdown[key]!=='0').map(([key,label])=>{
+      const row=element('div');
+      row.append(element('dt',label),element('dd',vnd(data.debtBreakdown[key])));
+      return row;
+    }));
     byId('wallet-totals').hidden = false;
     byId('wallet-tools').hidden = false;
     const cashWallets = active.filter(wallet=>wallet.kind!=='credit').length;
     byId('wallet-transfer').disabled = cashWallets<2;
     byId('wallet-payment').disabled = !cashWallets || cashWallets===active.length;
+    byId('wallet-payment').hidden = !active.some(wallet=>wallet.kind==='credit');
     byId('wallet-empty').hidden = Boolean(active.length);
     byId('wallet-items').replaceChildren(...active.map(walletCard));
     byId('wallet-archived').replaceChildren(...archived.map(walletCard));
@@ -84,18 +97,22 @@ function open(dialog) {
 }
 
 function editorType() {
-  const credit = editor.querySelector('[name="kind"]').value==='credit';
+  const credit = selected?.kind==='credit';
   byId('wallet-opening-label').textContent = credit ? 'Dư nợ ban đầu (VND)' : 'Số dư ban đầu (VND)';
   for (const field of editor.querySelectorAll('[data-credit-only]')) {
     field.hidden = field.querySelector('input').disabled = !credit;
   }
+  const bank=editor.querySelector('[name="kind"]').value==='bank'&&!selected?.kind?.match(/^(credit|ewallet)$/);
+  const bankField=editor.querySelector('[data-bank-only]');bankField.hidden=bankField.querySelector('input').disabled=!bank;
 }
 
 function openEditor(wallet) {
   selected = wallet;
   const form = editor.querySelector('form');
   form.reset();
-  if (wallet) for (const name of ['name','kind','openingAmount','creditLimit','paymentDue','note']) setFieldValue(form.elements[name],wallet[name] ?? '');
+  if (wallet) for (const name of ['name','kind','openingAmount','creditLimit','paymentDue','note','bankName']) setFieldValue(form.elements[name],wallet[name] ?? '');
+  form.elements.kind.value=wallet && wallet.kind!=='cash' ? 'bank' : 'cash';
+  form.elements.kind.disabled=wallet?.kind==='credit'||wallet?.kind==='ewallet';
   byId('wallet-editor-title').textContent = wallet ? 'Sửa ví' : 'Thêm ví';
   editorType();
   open(editor);
@@ -116,11 +133,13 @@ function openAdjust(wallet) {
   open(adjust);
 }
 
-function openArchive(wallet) {
+function openArchive(wallet,remove=false) {
   selected = wallet;
+  deleting=remove;
   byId('wallet-archive-title').textContent = wallet.archivedAt ? 'Khôi phục ví' : 'Lưu trữ ví';
   byId('wallet-archive-message').textContent = wallet.archivedAt ? `Khôi phục “${wallet.name}” để sử dụng trong giao dịch?`
     : `Lưu trữ “${wallet.name}”? Bạn vẫn có thể xem lịch sử của ví.`;
+  if(remove){byId('wallet-archive-title').textContent='Xóa ví';byId('wallet-archive-message').textContent=`Xóa ví trống “${wallet.name}”?`;}
   open(archive);
   archive.querySelector('[data-close]').focus();
 }
@@ -128,7 +147,7 @@ function openArchive(wallet) {
 function fillWallets(select,credit,exclude) {
   const previous = select.value;
   const available = wallets.filter(wallet=>!wallet.archivedAt && (wallet.kind==='credit')===credit && wallet.id!==exclude);
-  select.replaceChildren(new Option('Chọn ví',''),...available.map(wallet=>new Option(`${wallet.name} · ${vnd(wallet.balance)}`,wallet.id)));
+  select.replaceChildren(new Option('Chọn ví',''),...available.map(wallet=>new Option(`${wallet.name} · Khả dụng ${vnd(wallet.availableBalance)}`,wallet.id)));
   if (available.some(wallet=>wallet.id===previous)) select.value = previous;
 }
 
@@ -137,7 +156,10 @@ function openOperation(kind) {
   const payment = kind==='payment';
   const form = operation.querySelector('form');
   form.reset();
-  byId('wallet-operation-title').textContent = payment ? 'Thanh toán thẻ' : 'Chuyển tiền giữa ví';
+  setFieldValue(form.elements.date,localFinanceDate());
+  byId('wallet-swap').hidden=payment;
+  byId('wallet-operation-preview').textContent='';
+  byId('wallet-operation-title').textContent = payment ? 'Thanh toán thẻ' : 'Chuyển tiền giữa các ví';
   byId('wallet-source-label').textContent = payment ? 'Ví thanh toán' : 'Ví nguồn';
   byId('wallet-destination-label').textContent = payment ? 'Thẻ cần trả nợ' : 'Ví đích';
   fillWallets(form.elements.sourceId,false);
@@ -181,6 +203,8 @@ function bindSubmit(dialog,work) {
 }
 
 bindSubmit(editor,data=>{
+  // Legacy card debt keeps its original accounting when the saved wallet is edited.
+  if (selected?.kind==='credit'||selected?.kind==='ewallet') data.kind=selected.kind;
   if (!validMoney(data.openingAmount,data.kind==='credit')) throw new Error('Nhập số dư hoặc dư nợ ban đầu bằng số nguyên VND hợp lệ.');
   if (data.kind==='credit' && (!isVnd(data.creditLimit) || data.creditLimit==='0')) throw new Error('Nhập hạn mức tín dụng lớn hơn 0.');
   return financeRequest(selected ? api+'/'+selected.id : api,selected ? 'PUT' : 'POST',data);
@@ -189,7 +213,7 @@ bindSubmit(adjust,data=>{
   if (!validMoney(data.actual,selected.kind==='credit')) throw new Error('Nhập số dư hoặc dư nợ thực tế bằng số nguyên VND hợp lệ.');
   return financeRequest(`${api}/${selected.id}/adjustments`,'POST',{...data,expectedBalance});
 });
-bindSubmit(archive,()=>financeRequest(`${api}/${selected.id}/archive`,'PUT',{archived:!selected.archivedAt}));
+bindSubmit(archive,()=>deleting?financeRequest(`${api}/${selected.id}`,'DELETE',{}):financeRequest(`${api}/${selected.id}/archive`,'PUT',{archived:!selected.archivedAt}));
 bindSubmit(operation,async data=>{
   if (!isVnd(data.amount) || data.amount==='0') throw new Error('Nhập số tiền bằng số nguyên VND lớn hơn 0.');
   const payload = JSON.stringify([operationKind,data]);
@@ -277,6 +301,16 @@ byId('wallet-payment').addEventListener('click',()=>openOperation('payment'));
 editor.querySelector('[name="kind"]').addEventListener('change',editorType);
 operation.querySelector('[name="sourceId"]').addEventListener('change',event=>{
   fillWallets(operation.querySelector('[name="destinationId"]'),operationKind==='payment',event.target.value);
+});
+function operationPreview(){
+  const fields=operation.querySelector('form').elements,source=wallets.find(wallet=>wallet.id===fields.sourceId.value),destination=wallets.find(wallet=>wallet.id===fields.destinationId.value),amount=fieldValue(fields.amount);
+  byId('wallet-operation-preview').textContent=source&&destination&&isVnd(amount)?`${source.name}: còn khả dụng ${vnd(BigInt(source.availableBalance)-BigInt(amount))} · ${destination.name}: ${actualLabel(destination).toLowerCase()} mới ${vnd(BigInt(destination.balance)+(operationKind==='payment'?-1n:1n)*BigInt(amount))}`:'';
+}
+operation.addEventListener('input',operationPreview);operation.addEventListener('change',operationPreview);
+byId('wallet-swap').addEventListener('click',()=>{
+  const fields=operation.querySelector('form').elements,source=fields.sourceId.value,destination=fields.destinationId.value;
+  fillWallets(fields.sourceId,false);fields.sourceId.value=destination;
+  fillWallets(fields.destinationId,false,destination);fields.destinationId.value=source;operationPreview();
 });
 historyForm.addEventListener('submit',event=>{event.preventDefault();applyHistoryFilters();});
 byId('wallet-prev').addEventListener('click',()=>{historyPage--;loadHistory();});

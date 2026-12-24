@@ -15,7 +15,7 @@ export function createRecoveryService({ db, config, mailer }) {
       const result = await checkIdentifier(db, input);
       if (['EMAIL_NOT_REGISTERED', 'PHONE_NOT_REGISTERED'].includes(result.code)) throw new ApiError(404, 'ACCOUNT_NOT_FOUND', 'Email hoặc số điện thoại chưa đăng ký.', null, '/login');
       if (result.code !== 'PASSWORD_REQUIRED') throw new ApiError(result.code === 'ACCOUNT_DISABLED' ? 403 : 409, result.code, loginMessages[result.code]);
-      if (!mailer.ready) throw new ApiError(503, 'MAIL_NOT_CONFIGURED', 'Dịch vụ gửi email chưa được cấu hình. Vui lòng cấu hình SMTP và MAIL_FROM.');
+      if (!mailer.ready) throw new ApiError(503, 'MAIL_NOT_CONFIGURED', 'Dịch vụ gửi email chưa được cấu hình. Vui lòng kiểm tra MAIL_PROVIDER, APP_BASE_URL và cấu hình nhà cung cấp trong backend.');
       const raw = createToken();
       const [issued] = await db.call('la_auth_issue_password_reset', [input.value, hashToken(raw), 15]);
       if (!issued) throw new Error('Missing reset result');

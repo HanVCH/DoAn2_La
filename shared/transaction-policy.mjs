@@ -1,5 +1,6 @@
 export const financeZone = 'Asia/Ho_Chi_Minh';
 export const financeKinds = ['income', 'expense'];
+export const goalFundingWalletKinds = ['cash', 'bank'];
 export const isFinanceId = value => typeof value === 'string' && /^[1-9]\d{0,19}$/.test(value) && BigInt(value) <= 18446744073709551615n;
 export const isVnd = value => typeof value === 'string' && /^(?:0|[1-9]\d{0,17})$/.test(value);
 export function isFinanceDate(value) {

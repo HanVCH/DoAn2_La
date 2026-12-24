@@ -9,14 +9,18 @@ export const requiredColumns = {
   password_reset_tokens: ['id','user_id','token_hash','auth_version_at_issue','expires_at','used_at','revoked_at','created_at'],
   user_profiles: ['user_id','full_name','birth_date','hometown','monthly_income','usage_purpose','usage_purpose_note','created_at','updated_at'],
   user_contact_verifications: ['id','user_id','channel','destination','request_key','token_hash','auth_version_at_issue','attempts','max_attempts','expires_at','used_at','revoked_at','created_at'],
-  finance_wallets: ['id','user_id','name','kind','opening_amount','credit_limit','payment_due','note','archived_at'],
+  finance_wallets: ['id','user_id','name','kind','opening_amount','credit_limit','payment_due','note','archived_at','bank_name','currency','created_at'],
   finance_wallet_movements: ['id','user_id','wallet_id','related_wallet_id','operation_key','kind','delta','movement_date','created_at','note'],
   finance_categories: ['id','user_id','kind','name','icon','color','hidden_at','default_key'],
-  user_finance_settings: ['user_id','number_style','cycle_start_day'],
-  finance_transactions: ['id','user_id','kind','amount','wallet_id','category_id','transaction_date','note','revision','deleted_at'],
+  user_finance_settings: ['user_id','number_style','cycle_start_day','default_wallet_id','default_payment_method'],
+  finance_transactions: ['id','user_id','kind','amount','wallet_id','category_id','transaction_date','note','revision','deleted_at','payment_method','request_key'],
   finance_transaction_history: ['id','user_id','transaction_id','action','before_state','after_state','changed_at'],
   finance_goals: ['id','user_id','name','target_amount','saved_amount','due_date','note','deleted_at'],
   finance_budgets: ['id','user_id','category_id','kind','period','base_amount','carry_amount','threshold','auto_renew'],
+  finance_goal_contributions: ['id','user_id','goal_id','wallet_id','direction','amount','request_key','entry_date','created_at'],
+  finance_imports: ['id','user_id','request_key','payload_hash','created_at'],
+  finance_obligations: ['id','user_id','kind','title','counterparty','amount','first_due','recorded_on','installments','recurring_periods','last_due','opening_wallet_id','note','request_key','stopped_at','archived_at','deleted_at'],
+  finance_obligation_payments: ['id','user_id','obligation_id','wallet_id','transaction_id','period_index','paid_on','amount','request_key'],
 };
 export const requiredProcedures = {
   la_auth_register: 3, la_auth_get_login_user: 1, la_auth_resolve_login_identifier: 4,
@@ -51,7 +55,10 @@ export async function inspectSchema(connection, database, { allowMissing = false
       if (allowMissing && table === 'users' && ['phone_verified_at','onboarding_completed_at'].includes(name)) continue;
       if (allowMissing && table === 'finance_categories' && ['icon','color','hidden_at','default_key'].includes(name)) continue;
       if (allowMissing && table === 'finance_goals' && ['due_date','note','deleted_at'].includes(name)) continue;
-      if (allowMissing && table === 'finance_wallets' && ['kind','opening_amount','credit_limit','payment_due','note','archived_at'].includes(name)) continue;
+      if (allowMissing && table === 'finance_wallets' && ['kind','opening_amount','credit_limit','payment_due','note','archived_at','bank_name','currency','created_at'].includes(name)) continue;
+      if (allowMissing && table === 'finance_transactions' && ['payment_method','request_key'].includes(name)) continue;
+      if (allowMissing && table === 'user_finance_settings' && ['default_wallet_id','default_payment_method'].includes(name)) continue;
+      if (allowMissing && table === 'finance_obligations' && ['recorded_on','recurring_periods','last_due','archived_at','deleted_at'].includes(name)) continue;
       problems.push(`${table}.${name} thiếu`);
     }
     for (const column of existing) {
@@ -66,7 +73,7 @@ export async function inspectSchema(connection, database, { allowMissing = false
     password_reset_tokens: { token_hash: ['char(64)', 'NO', 'ascii_bin'], auth_version_at_issue: ['int unsigned', 'NO'] },
     user_profiles: { full_name: ['varchar(100)','NO'], birth_date: ['date','NO'], hometown: ['varchar(150)','NO'], monthly_income: ['decimal(15,2)','NO'], usage_purpose: ["enum('track_expenses','save_money','control_budget','repay_debt','other')",'NO'], usage_purpose_note: ['varchar(255)','YES'] },
     user_contact_verifications: { channel: ["enum('email','phone')",'NO'], destination: ['varchar(254)','NO','ascii_bin'], request_key: ['char(64)','NO','ascii_bin'], token_hash: ['char(64)','NO','ascii_bin'], auth_version_at_issue: ['int unsigned','NO'], attempts: ['tinyint unsigned','NO'], max_attempts: ['tinyint unsigned','NO'] },
-    finance_wallets: { kind: ["enum('cash','bank','ewallet','credit')",'NO'], opening_amount: ['decimal(18,0)','NO'], credit_limit: ['decimal(18,0)','YES'], payment_due: ['date','YES'], note: ['varchar(500)','NO'] },
+    finance_wallets: { kind: ["enum('cash','bank','ewallet','credit')",'NO'], opening_amount: ['decimal(18,0)','NO'], credit_limit: ['decimal(18,0)','YES'], payment_due: ['date','YES'], note: ['varchar(500)','NO'], bank_name:['varchar(100)','YES'],currency:['char(3)','NO','ascii_bin'],created_at:['datetime(6)','YES'] },
     finance_wallet_movements: { delta: ['decimal(30,0)','NO'], movement_date: ['date','NO'], operation_key: ['char(36)','NO','ascii_bin'] },
     finance_categories: { icon: ['varchar(24)','YES','ascii_bin'], color: ['char(7)','YES','ascii_bin'], default_key: ['varchar(24)','YES','ascii_bin'] },
     user_finance_settings: { number_style: ["enum('dots','commas')",'NO'], cycle_start_day: ['tinyint unsigned','NO'] },
@@ -74,6 +81,10 @@ export async function inspectSchema(connection, database, { allowMissing = false
     finance_transaction_history: { changed_at: ['datetime(6)','NO'] },
     finance_goals: { target_amount: ['decimal(18,0)','NO'], saved_amount: ['decimal(18,0)','NO'], due_date: ['date','YES'], note: ['varchar(500)','YES'] },
     finance_budgets: { period: ['date','NO'], base_amount: ['decimal(18,0)','NO'], carry_amount: ['decimal(24,0)','NO'] },
+    finance_goal_contributions: {goal_id:['bigint unsigned','NO'],wallet_id:['bigint unsigned','NO'],direction:["enum('deposit','withdraw')",'NO'],amount:['decimal(18,0)','NO'],request_key:['char(36)','NO','ascii_bin'],entry_date:['date','NO']},
+    finance_imports: {request_key:['char(36)','NO','ascii_bin'],payload_hash:['char(64)','NO','ascii_bin']},
+    finance_obligations: {amount:['decimal(18,0)','NO'],first_due:['date','YES'],recorded_on:['date','YES'],recurring_periods:['int unsigned','YES'],last_due:['date','YES']},
+    finance_obligation_payments: {amount:['decimal(18,0)','NO'],paid_on:['date','NO']},
   };
   for (const [table, names] of Object.entries(requiredColumns)) {
     if (allowMissing && !columns.some(row => row.TABLE_NAME === table)) continue;
@@ -83,6 +94,7 @@ export async function inspectSchema(connection, database, { allowMissing = false
       const expected = definitions[table][name] || (name.endsWith('_at') ? ['datetime(6)', ['created_at', 'updated_at', 'expires_at'].includes(name) ? 'NO' : 'YES'] : null);
       if (expected) {
         const type = column.COLUMN_TYPE.toLowerCase().replace(/\b(int|bigint|tinyint)\(\d+\)/g, '$1');
+        if (allowMissing && table==='finance_obligations' && name==='first_due' && type==='date' && column.IS_NULLABLE==='NO') continue;
         if (type !== expected[0] || column.IS_NULLABLE !== expected[1] || (expected[2] && column.COLLATION_NAME !== expected[2])) problems.push(`${table}.${name} không đúng kiểu/null/collation trong schema.sql`);
       }
     }
@@ -94,7 +106,13 @@ export async function inspectSchema(connection, database, { allowMissing = false
   constraints.finance_budgets = { PRIMARY: ['id'], uq_fin_budget_period: ['user_id','category_id','period'] };
   constraints.finance_wallet_movements = { PRIMARY: ['id'], uq_fin_wallet_operation: ['user_id','operation_key','wallet_id'] };
   constraints.user_finance_settings = { PRIMARY: ['user_id'] };
-  if (!allowMissing) constraints.finance_categories = { uq_fin_category_default: ['user_id','default_key'] };
+  if (!allowMissing) {
+    constraints.finance_categories = { uq_fin_category_default: ['user_id','default_key'] };
+    constraints.finance_transactions = {...constraints.finance_transactions,uq_fin_tx_request:['user_id','request_key']};
+    constraints.finance_goals = {...constraints.finance_goals,uq_fin_goal_owner:['user_id','id']};
+    constraints.finance_goal_contributions = {PRIMARY:['id'],uq_goal_contribution_request:['user_id','request_key']};
+    constraints.finance_imports = {PRIMARY:['id'],uq_fin_import_request:['user_id','request_key'],uq_fin_import_hash:['user_id','payload_hash']};
+  }
   for (const [table, definitions] of Object.entries(constraints)) {
     if (allowMissing && !columns.some(row => row.TABLE_NAME === table)) continue;
     for (const [key, names] of Object.entries(definitions)) {
@@ -130,6 +148,10 @@ export async function initializeSchema(settings) {
     let source = await readFile(new URL('./schema.sql', import.meta.url), 'utf8');
     if (database !== 'qlthuchi') source = source.replaceAll('qlthuchi', database);
     for (const statement of splitSql(source)) await connection.query(statement);
+    const bankUpgrade=await readFile(new URL('./bank-accounts.sql',import.meta.url),'utf8');
+    for (const statement of splitSql(bankUpgrade)) await connection.query(statement);
+    const obligations=await readFile(new URL('./obligations.sql',import.meta.url),'utf8');
+    for (const statement of splitSql(obligations)) await connection.query(statement);
     const [iconColumns] = await connection.execute(
       "SELECT 1 FROM information_schema.COLUMNS WHERE TABLE_SCHEMA=? AND TABLE_NAME='finance_categories' AND COLUMN_NAME='icon'",[database]);
     if (!iconColumns.length) await connection.query('ALTER TABLE finance_categories ADD COLUMN icon VARCHAR(24) CHARACTER SET ascii COLLATE ascii_bin NULL');

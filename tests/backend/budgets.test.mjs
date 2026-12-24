@@ -2,6 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { account, createClient, register, setup } from '../support/fixture.mjs';
 import { currentBudgetMonth, renewDueBudgets } from '../../BackEnd/services/budgets.js';
+import { localFinanceDate } from '../../shared/transaction-policy.mjs';
 
 async function data(response,status=200) {
   const result = await response.json();
@@ -30,7 +31,8 @@ async function userFixture(f,client=f.client,credentials=account) {
 }
 const period = async(client,month)=>data(await client.get('/api/budgets?month='+month));
 const create = async(client,categoryId,month,baseAmount,options={})=>data(await client.post('/api/budgets',{categoryId,month,baseAmount,...options}),201);
-const txBody = (user,month,categoryId,amount,kind='expense')=>({walletId:user.walletId,kind,categoryId,date:month+'-10',amount});
+// Current-month assertions must use a posted date, including on days 1–9.
+const txBody = (user,month,categoryId,amount,kind='expense')=>({walletId:user.walletId,kind,categoryId,date:month===currentBudgetMonth() ? localFinanceDate() : month+'-10',amount});
 const transaction = async(client,body)=>data(await client.post('/api/transactions',body),201);
 
 test('budgets enforce ownership and uniqueness and distinguish warning, exhausted and overage',async t=>{

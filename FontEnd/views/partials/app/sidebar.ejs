@@ -10,7 +10,6 @@
     <div class="sidebar-divider"></div>
     <a class="nav-link <%= page.id === 'settings' ? 'is-active' : '' %>" href="<%= navigation.settings %>" <%- page.id === 'settings' ? 'aria-current="page"' : '' %>><%- include('icon',{name:'settings'}) %><span>Cài đặt</span></a>
     <div class="sidebar-garden"><p>Góp nhặt hôm nay,<br>an tâm ngày mai.</p><span>Bắt đầu với một<br>thói quen nhỏ.</span><img src="/assets/plant.svg" alt="" width="95" height="94"></div>
-    <a class="nav-link <%= page.id === 'help' ? 'is-active' : '' %>" href="<%= navigation.help %>" <%- page.id === 'help' ? 'aria-current="page"' : '' %>><%- include('icon',{name:'help'}) %><span>Trợ giúp</span></a>
     <a class="sidebar-account <%= page.id === 'account' ? 'is-active' : '' %>" href="<%= navigation.account %>" <%- page.id === 'account' ? 'aria-current="page"' : '' %>><span class="avatar" data-user-initial><%= initial %></span><span><strong data-user-name><%= displayName %></strong><small>Tài khoản cá nhân</small></span><%- include('icon',{name:'chevron-down'}) %></a>
   </div>
 </aside>

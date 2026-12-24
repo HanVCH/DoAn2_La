@@ -1,8 +1,7 @@
 import { startSocialAuth } from './auth-api.js';
 
-// Shared behaviors keep login and registration consistent.
-export function setupAuthUI(showStatus) {
-  document.querySelectorAll('.password-toggle').forEach((button) => {
+export function setupPasswordToggles(root = document) {
+  root.querySelectorAll('.password-toggle').forEach((button) => {
     button.addEventListener('click', () => {
       const input = document.getElementById(button.dataset.target);
       const reveal = input.type === 'password';
@@ -13,7 +12,11 @@ export function setupAuthUI(showStatus) {
       button.querySelector('use').setAttribute('href', `/assets/icons.svg#${reveal ? 'eye-off' : 'eye'}`);
     });
   });
+}
 
+// Shared behaviors keep login and registration consistent.
+export function setupAuthUI(showStatus) {
+  setupPasswordToggles();
   document.querySelectorAll('[data-provider]').forEach((button) => {
     button.addEventListener('click', async () => {
       button.disabled = true;

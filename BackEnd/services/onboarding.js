@@ -1,5 +1,6 @@
-import { createHmac, randomInt, timingSafeEqual } from 'node:crypto';
-import { createToken } from './tokens.js';
+import { createHmac, randomInt } from 'node:crypto';
+import { createToken, hashToken } from './tokens.js';
+import { createRateLimiter } from '../middleware/security.js';
 import { ApiError } from '../middleware/errors.js';
 import { profileInput } from '../../shared/profile-policy.mjs';
 
@@ -25,6 +26,7 @@ export async function getOnboardingState(db, userId) {
 }
 export const onboardingRedirect = (config, state) => state.needs_onboarding ? '/onboarding' : config.homePath;
 export function createOnboardingService({ db,config,mailer,sms }) {
+  const sendLimiter = createRateLimiter();
   const otpReady = () => Buffer.byteLength(config.otpPepper || '', 'utf8') >= 32;
   function requireOtp() {
     if (!otpReady()) throw new ApiError(503,'OTP_NOT_CONFIGURED','Dịch vụ xác thực chưa được cấu hình OTP_PEPPER.');
@@ -57,7 +59,11 @@ export function createOnboardingService({ db,config,mailer,sms }) {
       const state = await getOnboardingState(db,userId);
       const destination = channel === 'email' ? state.email : state.phone;
       if (!destination) throw new ApiError(400,'VERIFY_CONTACT_MISSING','Tài khoản chưa có thông tin liên hệ ở kênh này.');
-      const otp = channel === 'email' ? createToken() : randomInt(0,1000000).toString().padStart(6,'0');
+      if (channel === 'email') {
+        const retryAfter = sendLimiter.take(`otp-email:${hashToken(destination.toLowerCase())}`,10,60*60000);
+        if (retryAfter) throw new ApiError(429,'RATE_LIMITED','Bạn đã yêu cầu gửi email quá nhiều lần. Vui lòng thử lại sau.',{retryAfter});
+      }
+      const otp = randomInt(0,1000000).toString().padStart(6,'0');
       const challengeId = createToken();
       let issued;
       try {
@@ -83,7 +89,7 @@ export function createOnboardingService({ db,config,mailer,sms }) {
       }
       const quota = dailyLimit(issued.remaining_today,issued.resets_at);
       try {
-        if (channel === 'email') await mailer.sendVerificationLink(issued.destination,`${challengeId}.${otp}`);
+        if (channel === 'email') await mailer.sendOtp(issued.destination,otp);
         else await sms.sendOtp(issued.destination,otp);
       } catch (error) {
         await db.execute('UPDATE user_contact_verifications SET revoked_at=UTC_TIMESTAMP(6) WHERE id=? AND user_id=? AND used_at IS NULL AND revoked_at IS NULL',[String(issued.verification_id),String(userId)]);
@@ -92,7 +98,7 @@ export function createOnboardingService({ db,config,mailer,sms }) {
           RESEND_AUTH_FAILED: 'Resend từ chối xác thực. Hãy kiểm tra RESEND_API_KEY trong BackEnd/.env.',
           RESEND_TLS_FAILED: 'Máy chủ chưa xác thực được chứng chỉ HTTPS của Resend. Hãy khởi động lại LÁ bằng npm.cmd run dev trên Windows.',
         };
-        const message = channel === 'email' ? messages[error.message] || 'Chưa thể gửi liên kết xác thực. Vui lòng thử lại sau.' : 'Chưa thể gửi mã xác thực. Vui lòng thử lại sau.';
+        const message = channel === 'email' ? messages[error.message] || 'Chưa thể gửi mã xác thực. Vui lòng thử lại sau.' : 'Chưa thể gửi mã xác thực. Vui lòng thử lại sau.';
         throw new ApiError(502,channel === 'email' ? 'MAIL_SEND_FAILED' : 'SMS_SEND_FAILED',message,
           {sendLimit:quota,cooldownSeconds:Number(issued.resend_after_seconds)});
       }
@@ -103,7 +109,7 @@ export function createOnboardingService({ db,config,mailer,sms }) {
     async confirm(userId, body) {
       requireOtp();
       if (typeof body.challengeId !== 'string' || !/^[a-f0-9]{64}$/.test(body.challengeId) || typeof body.otp !== 'string' || !/^\d{6}$/.test(body.otp)) throw new ApiError(400,'VERIFY_INVALID_INPUT','Vui lòng nhập mã xác thực gồm đúng 6 chữ số.');
-      const [challenge] = await db.execute("SELECT channel,destination FROM user_contact_verifications WHERE request_key=? AND user_id=? AND channel='phone' LIMIT 1",[body.challengeId,String(userId)]);
+      const [challenge] = await db.execute('SELECT channel,destination FROM user_contact_verifications WHERE request_key=? AND user_id=? LIMIT 1',[body.challengeId,String(userId)]);
       if (!challenge) throw new ApiError(400,'VERIFY_NOT_FOUND','Không tìm thấy yêu cầu xác thực. Vui lòng gửi mã mới.');
       const submitted = otpHash(config.otpPepper,body.challengeId,userId,challenge.channel,challenge.destination,body.otp);
       const [result] = await db.call('la_onboarding_verify_contact',[String(userId),body.challengeId,submitted]);
@@ -113,21 +119,6 @@ export function createOnboardingService({ db,config,mailer,sms }) {
       if (result.code === 'VERIFY_ATTEMPTS_EXCEEDED') throw new ApiError(429,result.code,'Đã hết lượt thử. Vui lòng yêu cầu mã mới.',{attemptsRemaining:0});
       if (result.code !== 'VERIFY_SUCCESS') throw new ApiError(400,result.code,'Mã đã hết hạn, đã dùng, bị thu hồi hoặc liên hệ đã thay đổi. Vui lòng gửi mã mới.');
       return this.state(userId);
-    },
-    async confirmEmail(token) {
-      requireOtp();
-      const invalid = () => new ApiError(400,'VERIFY_EMAIL_LINK_INVALID','Liên kết không hợp lệ, đã hết hạn hoặc đã được sử dụng. Hãy yêu cầu liên kết mới nếu email chưa được xác thực.');
-      if (typeof token !== 'string' || !/^[a-f0-9]{64}\.[a-f0-9]{64}$/.test(token)) throw invalid();
-      const [challengeId, secret] = token.split('.');
-      const [challenge] = await db.execute("SELECT user_id,destination,token_hash FROM user_contact_verifications WHERE request_key=? AND channel='email' LIMIT 1",[challengeId]);
-      if (!challenge) throw invalid();
-      const submitted = otpHash(config.otpPepper,challengeId,challenge.user_id,'email',challenge.destination,secret);
-      // Reject invalid bearer tokens before the SQL procedure increments attempts.
-      const stored = Buffer.from(challenge.token_hash,'hex');
-      const candidate = Buffer.from(submitted,'hex');
-      if (stored.length !== candidate.length || !timingSafeEqual(stored,candidate)) throw invalid();
-      const [result] = await db.call('la_onboarding_verify_contact',[String(challenge.user_id),challengeId,submitted]);
-      if (result?.code !== 'VERIFY_SUCCESS') throw invalid();
     },
     async complete(userId) {
       await db.call('la_onboarding_complete',[String(userId)]);

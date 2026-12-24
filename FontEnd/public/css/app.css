@@ -56,6 +56,17 @@
 .page-description { font-size: 11px; color: var(--text-secondary); line-height: 1.8; margin: 7px 0 0; }
 .date-chip { display: inline-flex; align-items: center; gap: 8px; padding: 10px 12px; flex: 0 0 auto; border: 1px solid var(--border-color); border-radius: 9px; background: white; font-size: 10px; color: var(--text-secondary); }
 .date-chip .app-icon { width: 15px; height: 15px; }
+.date-chip { cursor: pointer; font-family: inherit; }
+.date-chip:hover { border-color: var(--button-primary); }
+#overview-period-dialog { padding: 24px; border: 1px solid var(--border-color); border-radius: 16px; color: var(--text-primary); }
+#overview-period-dialog::backdrop { background: rgb(20 40 30 / 35%); }
+.finance-dialog-header,.finance-dialog-actions { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.finance-dialog-actions { margin-top: 20px; flex-wrap: wrap; }
+#overview-period-form .finance-fields { grid-template-columns: repeat(2,minmax(0,1fr)); }
+#overview-period-form .finance-fields > label:first-child { grid-column: 1 / -1; }
+#overview-period-form input[type="date"] { width: 100%; min-width: 0; }
+.overview-panels { margin-top: 24px; }
+@media(max-width:400px) { #overview-period-form .finance-fields { grid-template-columns: minmax(0,1fr); } }
 .stats-grid { display: grid; grid-template-columns: 1.15fr 1fr 1fr 1fr; gap: 16px; }
 .stat-card { padding: 22px; min-width: 0; background: white; border: 1px solid var(--border-color); border-radius: var(--card-radius); min-height: 154px; }
 .stat-heading { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; }
@@ -63,6 +74,8 @@
 .stat-heading .app-icon { width: 17px; height: 17px; color: #5d8867; }
 .stat-value { font-size: 31px; font-weight: 700; line-height: 1.3; margin: 12px 0 8px; }
 .stat-note { font-size: 9px; line-height: 1.6; color: var(--text-secondary); margin: 0; }
+.stat-card[data-net-flow="surplus"] .stat-value { color: #286243; }
+.stat-card[data-net-flow="deficit"] .stat-value { color: var(--error); }
 .stat-featured { background: var(--illustration-background); border-color: var(--illustration-background); color: white; }
 .stat-featured .stat-heading h2,.stat-featured .stat-note { color: #d0e0cd; }
 .stat-featured .stat-heading .app-icon { color: #cbdbb9; }
@@ -166,3 +179,13 @@
 @media(max-width:1050px) { .app-sidebar { transform: translateX(-100%); visibility: hidden; width: 270px; max-width: calc(100vw - 46px); transition: transform .2s ease; } .drawer-open .app-sidebar { transform: translateX(0); visibility: visible; } .menu-toggle,.drawer-close { display: inline-grid; } .app-workspace { margin-left: 0; } .app-topbar { min-height: 70px; } .topbar-start { gap: 8px; } .topbar-context { margin-left: 6px; } .sidebar-brand-row { padding-right: 0; } .app-main { padding-top: 26px; } }
 @media(max-width:700px) { .app-topbar { padding: 0 16px; min-height: 64px; } .topbar-context,.topbar-user-name,.account-toggle > .app-icon { display: none; } .topbar-title { font-size: 12px; } .account-toggle { padding: 4px; } .app-main { padding: 26px 20px; } .overview-heading { align-items: flex-start; margin-bottom: 20px; gap: 12px; flex-direction: column; } .app-main h1 { font-size: 25px; letter-spacing: -.65px; } .page-description { font-size: 11px; } .date-chip { padding: 7px 10px; font-size: 9px; } .stats-grid { grid-template-columns: repeat(2,minmax(0,1fr)); gap: 12px; } .stat-card { min-height: 134px; padding: 17px; } .stat-featured { grid-column: 1 / -1; min-height: 150px; } .stat-card:last-child { grid-column: 1 / -1; min-height: 106px; display: grid; grid-template-columns: 1fr auto; align-items: center; column-gap: 12px; } .stat-card:last-child .stat-value { grid-column: 2; grid-row: 1 / 3; margin: 0; } .stat-card:last-child .stat-note { grid-column: 1; } .stat-value { font-size: 28px; } .quick-links { gap: 8px; margin: 18px 0 22px; } .quick-links a { flex-direction: column; padding: 12px 3px; gap: 8px; text-align: center; border-radius: 12px; font-size: 9px; line-height: 1.7; } .quick-links .app-icon { width: 19px; height: 19px; } .overview-panels { grid-template-columns: minmax(0,1fr); gap: 16px; } .app-card { padding: 20px; } .cashflow-panel { min-height: 270px; } .chart-empty { min-height: 190px; } .goals-panel { order: 4; } .recent-panel { order: 2; } .budget-panel { order: 3; } .app-footer { flex-direction: column; align-items: flex-start; padding: 0 20px 24px; font-size: 8px; } .app-page-header { flex-direction: column; align-items: flex-start; gap: 12px; } .settings-grid { grid-template-columns: minmax(0,1fr); gap: 16px; } .placeholder-card { min-height: 400px; } .empty-state { padding: 42px 8px; } .empty-compact { padding: 26px 8px 14px; } .empty-state h3 { font-size: 17px; } .empty-compact h3 { font-size: 12px; } .help-intro { align-items: flex-start; gap: 15px; } .help-intro .empty-icon { width: 44px; height: 44px; border-radius: 14px; } .help-intro .empty-icon .app-icon { width: 24px; height: 24px; } .profile-details { grid-template-columns: minmax(0,1fr); gap: 22px; } .profile-identity { gap: 14px; } .profile-identity h2 { font-size: 17px; } .chart-legend { gap: 10px; } }
 @media(prefers-reduced-motion:reduce) { .app-sidebar { transition: none; } }
+.asset-allocation { display:flex; align-items:center; flex-wrap:wrap; gap:1.25rem; margin-block:1rem; }
+.asset-donut { width:8rem; aspect-ratio:1; border-radius:50%; position:relative; flex:none; }
+.asset-donut::after { content:''; position:absolute; inset:24%; border-radius:50%; background:#fdfefb; }
+.asset-values { display:grid; gap:.5rem; flex:1; min-width:min(100%, 12rem); margin:0; }
+.asset-values > div { padding-inline-start:.7rem; border-inline-start:4px solid; }
+.asset-values dd { margin:0; font-weight:700; }
+.wallet-kind-icon { width:1.45rem; height:1.45rem; fill:none; stroke:currentColor; stroke-width:1.5; flex:none; }
+.wallet-flows { display:flex; flex-wrap:wrap; gap:.65rem; }
+.wallet-flows .amount-income { color:#286243; }
+.wallet-flows .amount-expense { color:#a43430; }

@@ -20,19 +20,19 @@ function comparison(current,sum,months) {
   };
 }
 
-export async function spendingReport(db,user,cycle,cycleStartDay,totalExpense) {
+export async function spendingReport(db,user,cycle,cycleStartDay,totalExpense,scope={sql:'',parameters:[]}) {
   const previousCycles = [-3,-2,-1].map(offset=>financeCycle(financeMonthOffset(cycle.month,offset),cycleStartDay));
   const cycles = [...previousCycles,cycle];
   const [categories,history] = await Promise.all([
     db.execute(`SELECT c.id,COALESCE(c.name,'Chưa phân loại') AS name,c.icon,c.color,CAST(SUM(t.amount) AS CHAR) AS spent
-      FROM finance_transactions t LEFT JOIN finance_categories c ON c.user_id=t.user_id AND c.id=t.category_id AND c.kind=t.kind
+      FROM finance_transactions t JOIN finance_wallets w ON w.user_id=t.user_id AND w.id=t.wallet_id LEFT JOIN finance_categories c ON c.user_id=t.user_id AND c.id=t.category_id AND c.kind=t.kind
       WHERE t.user_id=? AND t.kind='expense' AND t.deleted_at IS NULL AND t.transaction_date BETWEEN ? AND ?
-      GROUP BY c.id,c.name,c.icon,c.color ORDER BY SUM(t.amount) DESC,c.name,c.id`,[user,cycle.from,cycle.through]),
+      ${scope.sql} GROUP BY c.id,c.name,c.icon,c.color ORDER BY SUM(t.amount) DESC,c.name,c.id`,[user,cycle.from,cycle.through,...scope.parameters]),
     db.execute(`SELECT CASE WHEN t.transaction_date<? THEN 0 WHEN t.transaction_date<? THEN 1 ELSE 2 END AS bucket,
         CAST(SUM(t.amount) AS CHAR) AS spent
-      FROM finance_transactions t
+      FROM finance_transactions t JOIN finance_wallets w ON w.user_id=t.user_id AND w.id=t.wallet_id
       WHERE t.user_id=? AND t.kind='expense' AND t.deleted_at IS NULL AND t.transaction_date>=? AND t.transaction_date<?
-      GROUP BY bucket`,[previousCycles[1].from,previousCycles[2].from,user,previousCycles[0].from,cycle.from]),
+      ${scope.sql} GROUP BY bucket`,[previousCycles[1].from,previousCycles[2].from,user,previousCycles[0].from,cycle.from,...scope.parameters]),
   ]);
   const earlier = new Map(history.map(entry=>[Number(entry.bucket),entry.spent]));
   const series = cycles.map(({month,from,to},index)=>({month,from,to,spent:index===3 ? totalExpense : earlier.get(index) ?? '0'}));

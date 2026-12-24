@@ -1,5 +1,7 @@
-import { profileInput } from './profile-policy.mjs';
-import { financeForm, setFieldValue } from './finance-fields.js';
+import { ageFromBirthDate, profileInput } from './profile-policy.mjs';
+import { setupPasswordToggles } from './auth-ui.js';
+import { normalizeProvince } from './provinces.mjs';
+import { fieldValue, financeForm, setFieldValue } from './finance-fields.js';
 import { financeCycle } from './transaction-policy.mjs';
 import { element, financeCategoryIcon, financeDate, financeRequest, formatVnd, notifyFinanceChanged, onFinanceSession, setFinancePreferences } from './finance-api.js';
 
@@ -8,10 +10,55 @@ const byId = id=>document.getElementById(id);
 const content = byId('settings-content'), retry = byId('settings-retry');
 const preferences = byId('settings-preferences-form'), profile = byId('settings-profile-form'), password = byId('settings-password-form');
 const categoryDialog = byId('settings-category-dialog'), categoryForm = categoryDialog.querySelector('form');
-const resetDialog = byId('settings-reset-dialog'), resetForm = resetDialog.querySelector('form');
 const profileFields = ['fullName','birthDate','hometown','monthlyIncome','usagePurpose','usagePurposeNote'];
 const dirty = new Set();
 let selectedCategory, requestId = 0;
+let categories = [];
+const search = byId('settings-category-search');
+const filters = [...content.querySelectorAll('[name="settings-category-filter"]')];
+const tablist = content.querySelector('[role="tablist"]');
+const tabs = [...tablist.querySelectorAll('[role="tab"]')];
+
+function activateTab(tab) {
+  for (const item of tabs) {
+    const active = item===tab;
+    item.setAttribute('aria-selected',String(active));
+    item.tabIndex = active ? 0 : -1;
+    byId(item.getAttribute('aria-controls')).hidden = !active;
+  }
+  if (!content.hidden) {
+    const tabBounds = tab.getBoundingClientRect();
+    const listBounds = tablist.getBoundingClientRect();
+    if (tabBounds.left<listBounds.left) tablist.scrollLeft += tabBounds.left-listBounds.left-8;
+    if (tabBounds.right>listBounds.right) tablist.scrollLeft += tabBounds.right-listBounds.right+8;
+  }
+}
+
+function syncTab() {
+  activateTab(tabs.find(tab=>'#'+tab.getAttribute('aria-controls')===location.hash) ?? tabs[0]);
+}
+
+function selectTab(tab) {
+  if (tab.getAttribute('aria-selected')==='true') return;
+  activateTab(tab);
+  history.pushState(null,'','#'+tab.getAttribute('aria-controls'));
+}
+
+window.addEventListener('hashchange',syncTab);
+window.addEventListener('popstate',syncTab);
+for (const [index, tab] of tabs.entries()) {
+  tab.addEventListener('click',()=>selectTab(tab));
+  tab.addEventListener('keydown',event=>{
+    const targets = { ArrowLeft:(index+tabs.length-1)%tabs.length, ArrowRight:(index+1)%tabs.length, Home:0, End:tabs.length-1 };
+    if (!Object.hasOwn(targets,event.key)) return;
+    event.preventDefault();
+    const target = tabs[targets[event.key]];
+    selectTab(target);
+    target.focus();
+  });
+}
+tablist.setAttribute('aria-orientation','horizontal');
+syncTab();
 
 function message(node,text='',failure=false) {
   node.textContent = text;
@@ -26,26 +73,59 @@ function button(label,click) {
   return control;
 }
 
-function renderCategories(categories) {
-  for (const kind of ['income','expense']) {
-    const list = categories.filter(item=>item.kind===kind);
-    byId(`settings-${kind}-empty`).hidden = Boolean(list.length);
-    byId(`settings-${kind}`).replaceChildren(...list.map(category=>{
+const searchKey = value=>value.normalize('NFD').replace(/\p{M}/gu,'').toLocaleLowerCase('vi').replaceAll('đ','d').trim();
+
+function renderCategoryFilter() {
+  const activeFilter = filters.find(control=>control.checked);
+  const query = searchKey(search.value);
+  const focusedRow = document.activeElement.closest('.settings-category-row');
+  const focusedAction = document.activeElement.dataset.action;
+  let activeRows = [];
+  for (const group of content.querySelectorAll('[data-category-group]')) {
+    const kind = group.dataset.categoryGroup;
+    const matching = categories.filter(item=>kind==='hidden' ? item.hiddenAt : !item.hiddenAt && item.kind===kind);
+    content.querySelector(`[data-category-count="${kind}"]`).textContent = matching.length;
+    const list = matching.filter(item=>searchKey(item.name).includes(query));
+    group.hidden = kind!==activeFilter.value;
+    byId(`settings-${kind}-empty`).hidden = Boolean(matching.length) || Boolean(query);
+    const rows = list.map(category=>{
       const row = element('li',undefined,'settings-category-row');
+      row.dataset.categoryId = category.id;
       const identity = element('div',undefined,'settings-category-identity');
       const title = element('strong',category.name);
-      const metadata = (category.defaultKey ? 'Mặc định' : 'Cá nhân')+(category.hiddenAt ? ' · Đã ẩn' : '');
+      const metadata = (category.defaultKey ? 'Mặc định' : 'Cá nhân')+(category.hiddenAt ? ` · ${category.kind==='income'?'Thu nhập':'Chi tiêu'} · Đã ẩn` : '');
       const description = element('div',undefined,'finance-entry');
       description.append(title,element('small',metadata));
-      identity.append(financeCategoryIcon(category.icon,category.kind,category.name,category.color),description);
+      const icon = element('span',undefined,'settings-category-icon');
+      icon.append(financeCategoryIcon(category.icon,category.kind,category.name,category.color));
+      identity.append(icon,description);
       const actions = element('div',undefined,'finance-actions');
-      actions.append(button('Sửa',()=>openCategory(category)),button(category.hiddenAt ? 'Hiện lại' : 'Ẩn',event=>toggleCategory(category,event.currentTarget)));
+      const edit = button('Sửa',()=>openCategory(category));
+      const visibility = button(category.hiddenAt ? 'Hiện lại' : 'Ẩn',event=>toggleCategory(category,event.currentTarget));
+      edit.dataset.action = 'edit';
+      visibility.dataset.action = 'visibility';
+      actions.append(edit,visibility);
       row.append(identity,actions);
       return row;
-    }));
+    });
+    byId(`settings-${kind}`).replaceChildren(...rows);
+    if (!group.hidden) activeRows = rows;
   }
-  byId('category-defaults').hidden = categories.filter(category=>category.defaultKey).length>=5;
+  byId('settings-search-empty').hidden = !query || Boolean(activeRows.length);
+  if (focusedRow) {
+    const replacement = activeRows.find(row=>row.dataset.categoryId===focusedRow.dataset.categoryId);
+    (replacement?.querySelector(`[data-action="${focusedAction}"]`) ?? activeFilter).focus();
+  }
 }
+
+function renderCategories(nextCategories) {
+  categories = nextCategories;
+  byId('category-defaults').hidden = categories.filter(category=>category.defaultKey).length>=5;
+  renderCategoryFilter();
+}
+
+for (const control of filters) control.addEventListener('change',renderCategoryFilter);
+search.addEventListener('input',renderCategoryFilter);
 
 function previews() {
   byId('settings-number-preview').textContent = formatVnd('1234567',preferences.elements.numberStyle.value);
@@ -54,7 +134,7 @@ function previews() {
 }
 
 function showPreferences(value) {
-  for (const [key,setting] of Object.entries(value)) preferences.elements[key].value = setting;
+  for (const key of ['numberStyle','cycleStartDay','defaultWalletId','defaultPaymentMethod']) preferences.elements[key].value = value[key] ?? '';
   previews();
 }
 
@@ -65,9 +145,26 @@ function togglePurpose() {
 }
 
 function showProfile(value) {
-  for (const key of profileFields) setFieldValue(profile.elements[key],value[key] ?? '');
+  for (const key of profileFields) setFieldValue(profile.elements[key],key==='hometown' ? normalizeProvince(value[key]) : value[key] ?? '');
   togglePurpose();
+  previewAge();
 }
+
+function previewAge() {
+  const age = ageFromBirthDate(fieldValue(profile.elements.birthDate));
+  byId('age-hint').textContent = age===null ? 'Tuổi được tính từ ngày sinh.' : `${age} tuổi`;
+  byId('age-hint').classList.toggle('settings-age',age!==null);
+}
+
+setupPasswordToggles(password);
+password.elements.password.addEventListener('input',event=>{
+  const value = event.target.value;
+  const variety = [/\p{Ll}/u,/\p{Lu}/u,/\p{N}/u,/[^\p{L}\p{N}\s]/u].filter(pattern=>pattern.test(value)).length;
+  const length = [...value].length;
+  const level = length===0 ? 0 : length<8 ? 1 : Math.min(4,1+Number(length>=12)+Number(length>=16)+Number(variety>=3));
+  byId('settings-strength').dataset.level = level;
+  byId('settings-strength-label').textContent = `Độ mạnh: ${['Chưa nhập','Yếu','Trung bình','Khá','Mạnh'][level]}`;
+});
 
 async function load() {
   const request = ++requestId;
@@ -77,10 +174,16 @@ async function load() {
     const data = await financeRequest(api);
     if (request!==requestId) return;
     setFinancePreferences(data.preferences);
-    if (!dirty.has(preferences)) showPreferences(data.preferences);
+    if (!dirty.has(preferences)) {
+      preferences.elements.defaultWalletId.replaceChildren(new Option('Không đặt',''),...data.wallets.filter(wallet=>!wallet.archivedAt).map(wallet=>new Option(wallet.name,wallet.id)));
+      showPreferences(data.preferences);
+    }
     if (!dirty.has(profile)) showProfile(data.profile);
     renderCategories(data.categories);
-    content.hidden = false;
+    if (content.hidden) {
+      content.hidden = false;
+      syncTab();
+    }
     message(byId('settings-state'));
   } catch (error) {
     if (request!==requestId) return;
@@ -107,7 +210,7 @@ function openCategory(category) {
     icon.add(option);
   }
   name.value = category?.name ?? '';
-  kind.value = category?.kind ?? 'expense';
+  kind.value = category?.kind ?? (filters.some(control=>control.checked && control.value==='income') ? 'income' : 'expense');
   kind.disabled = Boolean(category);
   icon.value = category?.icon ?? '';
   color.value = category?.color ?? '#39664d';
@@ -157,6 +260,8 @@ function onSave(form,save) {
 
 preferences.addEventListener('change',()=>{dirty.add(preferences);previews();});
 profile.addEventListener('input',()=>dirty.add(profile));
+profile.elements.birthDate.addEventListener('input',previewAge);
+profile.elements.birthDate.addEventListener('change',previewAge);
 profile.elements.usagePurpose.addEventListener('change',togglePurpose);
 categoryForm.addEventListener('input',categoryPreview);
 byId('category-add').addEventListener('click',()=>openCategory());
@@ -169,12 +274,9 @@ byId('category-defaults').addEventListener('click',async event=>{
   } catch (error) { message(byId('category-status'),error.message,true); }
   finally { control.disabled = false; }
 });
-byId('settings-reset').addEventListener('click',()=>{message(resetForm.querySelector('.settings-message'));resetDialog.showModal();});
 retry.addEventListener('click',load);
-for (const dialog of [categoryDialog,resetDialog]) {
-  dialog.querySelector('[data-close]').addEventListener('click',()=>dialog.close());
-  dialog.addEventListener('cancel',event=>{if (dialog.querySelector('form').dataset.busy==='true') event.preventDefault();});
-}
+categoryDialog.querySelector('[data-close]').addEventListener('click',()=>categoryDialog.close());
+categoryDialog.addEventListener('cancel',event=>{if (categoryForm.dataset.busy==='true') event.preventDefault();});
 
 onSave(preferences,async (data,status)=>{
   const value = await financeRequest(api+'/preferences','PUT',{...data,cycleStartDay:Number(data.cycleStartDay)});
@@ -215,16 +317,5 @@ onSave(categoryForm,async data=>{
   });
   categoryDialog.close();
   categorySaved('Đã lưu danh mục.');
-});
-onSave(resetForm,async ()=>{
-  const result = await financeRequest(api+'/restore-defaults','POST',{confirm:true});
-  requestId++;
-  dirty.delete(preferences);
-  setFinancePreferences(result.preferences);
-  showPreferences(result.preferences);
-  renderCategories(result.categories);
-  resetDialog.close();
-  message(byId('settings-state'),'Đã khôi phục cài đặt mặc định.');
-  notifyFinanceChanged(result.preferences);
 });
 onFinanceSession(load);

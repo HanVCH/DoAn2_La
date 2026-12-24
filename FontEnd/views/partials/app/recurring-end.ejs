@@ -1,0 +1,11 @@
+<fieldset class="finance-fields goal-note-field" data-recurring-end <%= initiallyHidden ? 'hidden disabled' : '' %>>
+  <label>Kết thúc lặp
+    <select name="endMode">
+      <option value="open">Không giới hạn</option>
+      <option value="count">Theo số kỳ còn phải trả</option>
+      <option value="date">Theo ngày kỳ cuối</option>
+    </select>
+  </label>
+  <label hidden>Số kỳ còn phải trả<input name="recurringPeriods" type="number" min="1" inputmode="numeric" disabled></label>
+  <label hidden><span id="<%= idPrefix %>-last-due-label">Ngày kỳ cuối</span><input name="lastDue" type="text" data-date placeholder="dd/mm/yy" aria-labelledby="<%= idPrefix %>-last-due-label" disabled></label>
+</fieldset>

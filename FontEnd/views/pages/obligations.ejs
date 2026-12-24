@@ -1,0 +1,88 @@
+<div class="app-page-header">
+  <div><h1>Khoản đến hạn</h1><p class="page-description">Theo dõi khoản vay, trả góp và phí hằng tháng.</p></div>
+  <button class="button app-primary" id="due-add" type="button">Thêm khoản</button>
+</div>
+<div class="finance-fields due-summary" aria-label="Nhắc đến hạn">
+  <article class="app-card"><h2>Quá hạn</h2><strong id="due-overdue">—</strong></article>
+  <article class="app-card"><h2>Sắp đến hạn trong 7 ngày</h2><strong id="due-soon">—</strong></article>
+  <article class="app-card"><h2>Dư nợ vay và trả góp</h2><strong id="due-principal">—</strong></article>
+  <article class="app-card"><h2>Còn phải thu</h2><strong id="due-receivable">—</strong></article>
+</div>
+<section class="finance-stack">
+  <div class="finance-fields due-filter">
+    <label>Nhóm khoản<select id="due-filter"><option value="">Tất cả</option><option value="loan">Vay và cho mượn</option><option value="installment">Trả góp</option><option value="recurring">Phí định kỳ</option></select></label>
+    <label>Hiển thị<select id="due-view"><option value="active">Đang theo dõi</option><option value="archived">Đã lưu trữ</option></select></label>
+  </div>
+  <p id="due-notice" role="status" hidden></p>
+  <p id="due-state" role="status">Đang tải…</p>
+  <ul class="goal-list goal-cards" id="due-items" aria-label="Các khoản đến hạn"></ul>
+</section>
+
+<dialog class="finance-dialog goal-dialog" id="due-editor" aria-labelledby="due-editor-title">
+  <h2 id="due-editor-title">Thêm khoản đến hạn</h2>
+  <form class="finance-stack" id="due-form">
+    <div class="finance-fields">
+      <label>Loại khoản<select name="kind"><option value="borrow">Đi vay</option><option value="lend">Cho mượn</option><option value="installment">Trả góp</option><option value="recurring">Phí định kỳ</option></select></label>
+      <label>Tên khoản<input name="title" required maxlength="100" autofocus></label>
+      <label id="due-person-field"><span id="due-person-label">Người cho vay</span><input name="counterparty" maxlength="100"></label>
+      <label><span id="due-amount-label">Số tiền gốc (VND)</span><input name="amount" inputmode="numeric" data-money required></label>
+      <label><span id="due-date-label">Ngày đến hạn</span><input name="firstDue" type="text" data-date placeholder="dd/mm/yy" required></label>
+      <label id="due-installments-field" hidden>Số kỳ
+        <select name="installmentChoice" disabled>
+          <option value="">Chọn số kỳ</option><option value="3">3 kỳ</option><option value="6">6 kỳ</option><option value="9">9 kỳ</option><option value="custom">Tự chọn</option>
+        </select>
+      </label>
+      <label id="due-installments-custom" hidden>Nhập số kỳ<input name="installments" type="number" min="1" max="120" inputmode="numeric" disabled></label>
+      <%- include('../partials/app/recurring-end',{initiallyHidden:true,idPrefix:'new-fee'}) %>
+      <div class="goal-note-field" id="due-opening-field">
+        <label><span id="due-opening-label">Ví nhận tiền vay (tùy chọn)</span><select name="openingWalletId" aria-describedby="due-opening-hint"></select></label>
+        <small id="due-opening-hint"></small>
+      </div>
+      <label class="goal-note-field">Ghi chú (tùy chọn)<textarea name="note" rows="2" maxlength="500"></textarea></label>
+    </div>
+    <p class="finance-error" role="alert" hidden></p>
+    <div class="finance-actions"><button class="button app-primary" type="submit">Lưu khoản</button><button class="button" type="button" data-close>Hủy</button></div>
+  </form>
+</dialog>
+
+<dialog class="finance-dialog goal-dialog" id="due-end" aria-labelledby="due-end-title">
+  <h2 id="due-end-title">Đặt kỳ cuối</h2>
+  <form class="finance-stack" id="due-end-form">
+    <p id="due-end-summary"></p>
+    <%- include('../partials/app/recurring-end',{initiallyHidden:false,idPrefix:'edit-fee'}) %>
+    <p class="finance-error" role="alert" hidden></p>
+    <div class="finance-actions"><button class="button app-primary" type="submit">Lưu kỳ cuối</button><button class="button" type="button" data-close>Hủy</button></div>
+  </form>
+</dialog>
+<dialog class="finance-dialog goal-dialog" id="due-payment" aria-labelledby="due-payment-title">
+  <h2 id="due-payment-title">Ghi nhận thanh toán</h2>
+  <form class="finance-stack" id="due-payment-form">
+    <p id="due-payment-summary"></p>
+    <div class="finance-fields">
+      <label>Số tiền thực tế (VND)<input name="amount" inputmode="numeric" data-money required></label>
+      <label>Ngày thực tế<input name="date" type="text" data-date placeholder="dd/mm/yy" required></label>
+      <label><span id="due-payment-wallet-label">Ví thanh toán</span><select name="walletId" required></select></label>
+      <label id="due-category-field">Danh mục chi<select name="categoryId" required></select></label>
+    </div>
+    <p class="finance-error" role="alert" hidden></p>
+    <div class="finance-actions"><button class="button app-primary" type="submit">Xác nhận</button><button class="button" type="button" data-close>Hủy</button></div>
+  </form>
+</dialog>
+
+<dialog class="finance-dialog goal-dialog" id="due-history" aria-labelledby="due-history-title">
+  <h2 id="due-history-title">Lịch sử thanh toán</h2>
+  <div class="finance-stack">
+    <p id="due-history-state" role="status"></p>
+    <ul class="finance-list" id="due-history-items"></ul>
+    <div class="finance-actions"><button class="button" type="button" data-close>Đóng</button></div>
+  </div>
+</dialog>
+<dialog class="finance-dialog goal-dialog" id="due-delete" aria-labelledby="due-delete-title">
+  <h2 id="due-delete-title">Xóa khoản đến hạn?</h2>
+  <form class="finance-stack" id="due-delete-form">
+    <p id="due-delete-summary"></p>
+    <p class="finance-error" role="alert" hidden></p>
+    <div class="finance-actions"><button class="button due-delete-button" type="submit">Xác nhận xóa</button><button class="button" type="button" data-close autofocus>Hủy</button></div>
+  </form>
+</dialog>
+<script type="module" src="/js/obligations.js"></script>

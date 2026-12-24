@@ -45,7 +45,6 @@
           <p id="verification-send-quota" class="field-hint" aria-live="polite" hidden></p>
           <p id="verification-unavailable" class="form-status" role="status" hidden>Chưa thể gửi mã vì dịch vụ email và SMS chưa được cấu hình. Hồ sơ đã lưu vẫn được giữ lại. Cần cấu hình ít nhất một dịch vụ gửi mã trước khi xác thực và vào trang chủ.</p>
           <button class="button save-button" type="button" id="send-otp">Gửi mã xác thực</button>
-          <p id="email-link-pending" class="field-hint" role="status" hidden>Hãy mở thư LÁ và bấm liên kết xác thực, sau đó quay lại trang này.</p>
           <form id="otp-form" novalidate hidden>
             <label for="otp">Mã xác thực 6 chữ số</label>
             <div class="otp-row"><div class="input-wrapper"><input id="otp" name="otp" type="text" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" maxlength="6" placeholder="000000" aria-describedby="otp-error otp-expiry"></div><button class="button save-button" type="submit" id="confirm-otp">Xác thực</button></div>

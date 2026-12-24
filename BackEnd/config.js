@@ -25,6 +25,8 @@ export function readConfig(env = process.env) {
   return {
     port, production, appBaseUrl, frontendOrigin, homePath,
     otpPepper: env.OTP_PEPPER || '',
+    // MAIL_PROVIDER controls all transactional mail; retain the legacy OTP switch.
+    mailProvider: env.MAIL_PROVIDER?.trim().toLowerCase() || '',
     otpEmailProvider: env.OTP_EMAIL_PROVIDER || 'smtp',
     resend: { apiKey: env.RESEND_API_KEY || '', from: env.RESEND_FROM || '' },
     supportAi: { apiKey: env.OPENAI_API_KEY?.trim() || '', model: env.OPENAI_MODEL?.trim() || 'gpt-4.1-mini' },

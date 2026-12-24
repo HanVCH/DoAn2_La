@@ -8,23 +8,12 @@ export function createOnboardingRouter(dependencies) {
   const { db,config } = dependencies;
   const service = createOnboardingService(dependencies), router = Router(), limiter = createRateLimiter();
   router.use(['/onboarding','/api/onboarding'],(_request,response,next)=>{response.set({'Cache-Control':'no-store','Referrer-Policy':'no-referrer','X-Content-Type-Options':'nosniff'});next();});
-  // A GET may come from a mail scanner. Only explicit confirmation changes state.
-  router.get('/onboarding/verify-email',limiter.middleware('email-link-page',60,15*60000),(request,response)=>{
-    const token = typeof request.query.token === 'string' && /^[a-f0-9]{64}\.[a-f0-9]{64}$/.test(request.query.token) ? request.query.token : '';
-    // Browsers send Origin: null on form POSTs from a no-referrer page.
-    // strict-origin keeps the form's origin and strips the token from Referer.
-    response.set('Referrer-Policy','strict-origin');
-    response.status(token ? 200 : 400).render('verify-email',{token,verified:false});
+  // Old email links must not provide an alternate path around six-digit OTP entry.
+  const oldEmailLink = (_request,response)=>response.status(400).render('verify-email',{
+    token:'',verified:false,message:'Email xác thực hiện dùng mã OTP 6 chữ số. Vui lòng đăng nhập và yêu cầu mã mới.',
   });
-  router.post('/onboarding/verify-email',csrfGuard(config),limiter.middleware('email-link-confirm',30,15*60000),async(request,response)=>{
-    try {
-      await service.confirmEmail(request.body?.token);
-      return response.render('verify-email',{token:'',verified:true});
-    } catch (error) {
-      if (!(error instanceof ApiError)) throw error;
-      return response.status(error.status).render('verify-email',{token:'',verified:false,message:error.message});
-    }
-  });
+  router.get('/onboarding/verify-email',limiter.middleware('email-link-page',60,15*60000),oldEmailLink);
+  router.post('/onboarding/verify-email',csrfGuard(config),limiter.middleware('email-link-confirm',30,15*60000),oldEmailLink);
   router.get('/onboarding',requireAuth(db,{page:true}),async(request,response)=>{
     const state = await service.state(request.authUser.id);
     if (!state.needs_onboarding) return response.redirect(config.homePath);
@@ -39,7 +28,6 @@ export function createOnboardingRouter(dependencies) {
   router.put('/api/onboarding/profile',limiter.middleware('profile',30,15*60000),async(request,response)=>reply(response,200,'ONBOARDING_PROFILE_SAVED','Đã lưu thông tin. Hãy xác thực liên hệ và bấm Hoàn tất.',await service.saveProfile(request.authUser.id,request.body || {})));
   router.post('/api/onboarding/verification/send',limiter.middleware('otp-send',15,15*60000),async(request,response)=>{
     const result = await service.send(request.authUser.id,request.body?.channel);
-    if (result.channel === 'email') return reply(response,200,'VERIFY_LINK_SENT','Đã gửi liên kết xác thực. Kiểm tra hộp thư đến hoặc thư rác.',result);
     return reply(response,200,'VERIFY_CODE_SENT','Đã gửi mã xác thực. Mã có hiệu lực 5 phút.',result);
   });
   router.post('/api/onboarding/verification/confirm',limiter.middleware('otp-confirm',60,15*60000),async(request,response)=>{

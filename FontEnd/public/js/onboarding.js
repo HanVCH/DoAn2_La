@@ -1,4 +1,5 @@
 import { csrfHeaders } from './auth-api.js';
+import { normalizeProvince } from './provinces.mjs';
 import { setupAuthUI } from './auth-ui.js';
 import { profileInput,ageFromBirthDate } from './profile-policy.mjs';
 import { fieldValue, setFieldValue } from './finance-fields.js';
@@ -37,7 +38,7 @@ async function saveProfile(body) {
 function contactRequiredMessage() {
   return !state.verification_methods.email && !state.verification_methods.phone
     ? 'Hồ sơ đã được lưu, nhưng email và số điện thoại chưa được xác thực. Dịch vụ gửi mã email/SMS chưa được cấu hình; cần cấu hình ít nhất một kênh rồi nhận và nhập OTP trước khi vào trang chủ.'
-    : 'Hồ sơ đã được lưu. Hãy mở liên kết xác thực email hoặc nhập mã SMS, rồi bấm Hoàn tất.';
+    : 'Hồ sơ đã được lưu. Hãy nhập mã OTP từ email hoặc SMS, rồi bấm Hoàn tất.';
 }
 function updateProfileHints() {
   document.querySelector('#purpose-note-field').hidden = form.elements.usagePurpose.value !== 'other';
@@ -72,12 +73,11 @@ function updateControls() {
   sendButton.disabled = busy.has(sendButton) || verified || !state.verification_methods[selected] || exhausted || remaining>0;
   const emailSelected = selected === 'email';
   sendButton.textContent = busy.has(sendButton) ? 'Đang gửi…' : verified ? 'Đã xác thực' : exhausted ? 'Hết lượt gửi hôm nay'
-    : remaining ? `Gửi lại (${remaining}s)` : emailSelected ? 'Gửi liên kết xác thực' : 'Gửi mã xác thực';
+    : remaining ? `Gửi lại (${remaining}s)` : 'Gửi mã xác thực';
   const challenge = pending.get(selected);
-  otpForm.hidden = emailSelected || !challenge || verified;
-  document.querySelector('#email-link-pending').hidden = !emailSelected || !challenge || verified;
+  otpForm.hidden = !challenge || verified;
   if (challenge) document.querySelector('#otp-expiry').textContent=`Mã gửi đến ${challenge.destination}, có hiệu lực đến ${new Date(challenge.expiresAt).toLocaleTimeString('vi-VN',{hour:'2-digit',minute:'2-digit'})}.`;
-  document.querySelector('#verification-help').textContent = verified ? 'Kênh này đã được xác thực.' : !state.verification_methods[selected] ? 'Cần cấu hình dịch vụ gửi xác thực cho kênh này. ' + (emailSelected ? state.verification_configuration_message || '' : '') : emailSelected ? 'Liên kết có hiệu lực 5 phút và chỉ dùng một lần.' : 'Mã SMS có hiệu lực 5 phút. Không chia sẻ mã với người khác.';
+  document.querySelector('#verification-help').textContent = verified ? 'Kênh này đã được xác thực.' : !state.verification_methods[selected] ? 'Cần cấu hình dịch vụ gửi xác thực cho kênh này. ' + (emailSelected ? state.verification_configuration_message || '' : '') : 'Mã OTP có hiệu lực 5 phút và chỉ dùng một lần. Không chia sẻ mã với người khác.';
   // Keep this action available to explain missing steps instead of silently ignoring clicks.
   completeButton.disabled = busy.size>0;
   document.querySelector('#completion-hint').textContent = dirty ? 'Bạn có thay đổi chưa lưu. Nút Hoàn tất sẽ lưu thông tin hợp lệ trước khi kiểm tra xác thực.' : !state.profile_complete ? 'Điền đủ hồ sơ. Nút Hoàn tất sẽ kiểm tra và lưu thông tin cho bạn.' : !state.contact_verified ? contactRequiredMessage() : 'Hồ sơ và liên hệ đã sẵn sàng. Hoàn tất để bắt đầu sử dụng LÁ.';
@@ -97,7 +97,7 @@ async function refresh(fill=false) {
   for(const item of state.pending_verifications){pending.set(item.channel,item);const expiry=Date.now()+Math.min(60,item.resendAfterSeconds)*1000;cooldown.set(item.channel,Math.max(cooldown.get(item.channel)||0,expiry));}
   if(fill){
     const fields={fullName:'full_name',birthDate:'birth_date',hometown:'hometown',monthlyIncome:'monthly_income',usagePurpose:'usage_purpose',usagePurposeNote:'usage_purpose_note'};
-    for(const [input,key] of Object.entries(fields))setFieldValue(form.elements[input],state[key]??'');
+    for(const [input,key] of Object.entries(fields))setFieldValue(form.elements[input],input==='hometown' ? normalizeProvince(state[key]) : state[key]??'');
     if(pending.size) document.querySelector(`input[name=channel][value=${pending.keys().next().value}]`).checked=true;
     updateProfileHints();
   }
@@ -136,7 +136,7 @@ sendButton.addEventListener('click',()=>{
     const result=await request('/api/onboarding/verification/send','POST',{channel:selected});
     if (result.data.sendLimit) state.verification_send_limit=result.data.sendLimit;
     pending.set(selected,result.data);cooldown.set(selected,Date.now()+Math.min(60,result.data.resendAfterSeconds)*1000);
-    showStatus(result.message,'success');updateControls();if(selected==='phone' && channel()==='phone')otpInput.focus();
+    showStatus(result.message,'success');updateControls();if(selected===channel())otpInput.focus();
   },selected);
 });
 otpInput.addEventListener('input',()=>fieldError('otp',''));
@@ -177,9 +177,10 @@ const returnButton = document.querySelector('#return-to-login');
 returnButton.addEventListener('click',returnToLogin);
 returnButton.disabled = false;
 for(const input of form.querySelectorAll('input'))input.readOnly=true;
-form.elements.usagePurpose.disabled=true;saveButton.disabled=true;sendButton.disabled=true;
+for(const select of form.querySelectorAll('select'))select.disabled=true;
+saveButton.disabled=true;sendButton.disabled=true;
 showStatus('Đang tải thông tin của bạn…','info');
-refresh(true).then(()=>{status.hidden=true;for(const input of form.querySelectorAll('input'))input.readOnly=false;form.elements.usagePurpose.disabled=false;saveButton.disabled=false;}).catch(error=>showStatus(error.message));
+refresh(true).then(()=>{status.hidden=true;for(const input of form.querySelectorAll('input'))input.readOnly=false;for(const select of form.querySelectorAll('select'))select.disabled=false;saveButton.disabled=false;}).catch(error=>showStatus(error.message));
 setInterval(()=>{
   updateControls();
   const now=Date.now();

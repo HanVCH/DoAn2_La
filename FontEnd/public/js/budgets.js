@@ -1,4 +1,4 @@
-import { isVnd, localFinanceDate } from './transaction-policy.mjs';
+import { isFinanceDate, isVnd, localFinanceDate } from './transaction-policy.mjs';
 import { fieldValue, setFieldValue } from './finance-fields.js';
 import { element, financeCategoryIcon, financeRequest, notifyFinanceChanged, onFinanceSession, vnd } from './finance-api.js';
 
@@ -16,7 +16,7 @@ function setPeriod(period) {
 }
 
 function selectedPeriod() {
-  return budgetYear.validity.valid ? `${budgetYear.value}-${budgetMonth.value}` : null;
+  return budgetYear.value && budgetYear.validity.valid ? `${Number(budgetYear.value)}-${budgetMonth.value}` : null;
 }
 
 function renderBudget(item) {
@@ -27,7 +27,7 @@ function renderBudget(item) {
   title.append(financeCategoryIcon(item.categoryIcon,'expense',item.category,item.categoryColor),document.createTextNode(item.category));
   heading.append(title,element('span',labels[item.status],'budget-badge'));
   const values = element('dl',undefined,'budget-card-values');
-  for (const [label,key] of [['Hạn mức gốc','baseAmount'],['Tiền chuyển kỳ','carryAmount'],['Hạn mức khả dụng','available'],['Đã chi','spent'],['Còn lại','remaining']]) {
+  for (const [label,key] of [['Hạn mức','baseAmount'],['Tiền chuyển kỳ','carryAmount'],['Hạn mức khả dụng','available'],['Đã chi','spent'],['Còn lại','remaining']]) {
     const itemValue = element('div');
     itemValue.append(element('dt',label),element('dd',vnd(item[key])));
     values.append(itemValue);
@@ -68,43 +68,33 @@ async function load() {
     if (request===loading) status.textContent = failure.message;
   }
 }
-setPeriod(localFinanceDate().slice(0,7));
+const requestedMonth = new URLSearchParams(location.search).get('month');
+setPeriod(requestedMonth && isFinanceDate(requestedMonth+'-01') && Number(requestedMonth.slice(0,4))>=1900
+  ? requestedMonth : localFinanceDate().slice(0,7));
 budgetMonth.addEventListener('change',load);
 budgetYear.addEventListener('change',()=>{
   if (budgetYear.reportValidity()) load();
 });
 onFinanceSession(load);
 
-add.addEventListener('click',async()=>{
+add.addEventListener('click',()=>{
   if (!budgetYear.reportValidity()) return;
-  add.disabled = true;
   form.reset();
   setFieldValue(form.elements.month,selectedPeriod());
-  form.elements.categoryId.replaceChildren(new Option('Đang tải danh mục…',''));
-  byId('budget-no-options').hidden = true;
   error.hidden = true;
-  save.disabled = true;
+  save.disabled = false;
   dialog.showModal();
-  try {
-    const {categories} = await financeRequest('/api/transactions/options');
-    const expenses = categories.filter(category=>category.kind==='expense' && !category.hiddenAt);
-    form.elements.categoryId.replaceChildren(new Option('Chọn danh mục',''),...expenses.map(category=>new Option(category.name,category.id)));
-    byId('budget-no-options').hidden = Boolean(expenses.length);
-    save.disabled = !expenses.length;
-  } catch (failure) {
-    error.textContent = failure.message;
-    error.hidden = false;
-  } finally { add.disabled = false; }
+  form.elements.categoryName.focus();
 });
 cancel.addEventListener('click',()=>dialog.close());
 dialog.addEventListener('cancel',event=>{if (saving) event.preventDefault();});
 form.addEventListener('submit',async event=>{
   event.preventDefault();
   if (saving || save.disabled) return;
-  const {categoryId,baseAmount,month,threshold,autoRenew} = form.elements;
+  const {categoryName,baseAmount,month,threshold,autoRenew} = form.elements;
   const amount = fieldValue(baseAmount).trim();
   if (!isVnd(amount) || amount==='0') {
-    error.textContent = 'Nhập hạn mức gốc bằng số nguyên VND lớn hơn 0.';
+    error.textContent = 'Nhập hạn mức bằng số nguyên VND lớn hơn 0.';
     error.hidden = false;
     baseAmount.focus();
     return;
@@ -115,7 +105,7 @@ form.addEventListener('submit',async event=>{
   error.hidden = true;
   try {
     const data = await financeRequest('/api/budgets','POST',{
-      categoryId:categoryId.value,baseAmount:amount,month:fieldValue(month),
+      categoryName:categoryName.value.trim(),baseAmount:amount,month:fieldValue(month),
       threshold:Number(threshold.value),autoRenew:autoRenew.checked,
     });
     setPeriod(data.month);

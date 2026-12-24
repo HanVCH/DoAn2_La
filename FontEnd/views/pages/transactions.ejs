@@ -2,16 +2,16 @@
   <div><h1>Giao dịch</h1><p>Theo dõi các khoản thu và chi của bạn.</p></div>
   <div class="tx-header-actions">
     <button class="button app-primary" type="button" id="tx-add"><span class="tx-add-icon" aria-hidden="true">+</span>Thêm giao dịch</button>
-    <button class="button tx-secondary" type="button" id="tx-options">Quản lý ví và danh mục</button>
+    <button class="button tx-secondary" type="button" id="tx-wallets" aria-haspopup="dialog" aria-controls="tx-wallet-list">Xem danh sách ví hiện có</button>
   </div>
 </header>
 <section class="app-card tx-panel" aria-labelledby="tx-title">
   <form id="tx-filter">
     <div class="tx-toolbar">
       <label class="tx-search">
-        <span class="tx-sr-only">Tìm trong ghi chú</span>
+        <span class="tx-sr-only">Tìm ghi chú hoặc danh mục</span>
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6"></circle><path d="m15 15 4.5 4.5"></path></svg>
-        <input name="q" type="search" placeholder="Tìm trong ghi chú" maxlength="500">
+        <input name="q" type="search" placeholder="Tìm ghi chú hoặc danh mục" maxlength="500">
       </label>
       <button class="button" type="submit" aria-label="Áp dụng bộ lọc">Tìm</button>
       <button class="button tx-filter-button" type="button" id="tx-filter-toggle" aria-controls="tx-advanced" aria-expanded="false">
@@ -25,7 +25,8 @@
       <label>Từ ngày<input name="from" type="text" data-date placeholder="dd/mm/yy"></label>
       <label>Đến ngày<input name="to" type="text" data-date placeholder="dd/mm/yy"></label>
       <label class="tx-cycle-option"><input name="period" type="checkbox" value="current">Dùng kỳ tài chính hiện tại</label>
-      <label>Loại<select name="kind"><option value="">Tất cả</option><option value="income">Thu</option><option value="expense">Chi</option></select></label>
+      <label>Loại<select name="kind"><option value="">Tất cả thu chi</option><option value="income">Thu</option><option value="expense">Chi</option><option value="TRANSFER">Chuyển tiền nội bộ</option></select></label>
+      <label>Hình thức thanh toán<select name="paymentMethod"><option value="">Tất cả</option><option value="CASH">Tiền mặt</option><option value="BANK_TRANSFER">Chuyển khoản</option><option value="E_WALLET">Ví điện tử</option><option value="CREDIT_CARD">Thẻ tín dụng</option></select></label>
       <div class="tx-category-field">
         <label for="tx-filter-category">Danh mục</label>
         <div class="tx-category-select"><span data-category-preview hidden></span><select id="tx-filter-category" name="categoryId"></select></div>
@@ -57,9 +58,25 @@
   </nav>
 </section>
 
+<dialog class="finance-dialog tx-dialog" id="tx-wallet-list" aria-labelledby="tx-wallet-list-title">
+  <h2 id="tx-wallet-list-title">Danh sách ví hiện có</h2>
+  <p id="tx-wallet-list-status" role="status"></p>
+  <ul id="tx-wallet-list-items" class="finance-list" hidden></ul>
+  <div class="tx-dialog-footer"><button class="button" type="button" id="tx-wallet-list-retry" hidden>Thử lại</button><button class="button tx-secondary" type="button" data-close>Đóng</button></div>
+</dialog>
 <dialog class="finance-dialog tx-dialog tx-editor" id="tx-editor" aria-labelledby="tx-editor-title">
   <h2 id="tx-editor-title">Thêm giao dịch</h2>
   <form id="tx-form" novalidate>
+    <section id="tx-scan" class="tx-scan" aria-label="Quét giao dịch">
+      <div class="finance-actions">
+        <button type="button" class="button" id="tx-scan-pick"><%- include('../partials/app/icon',{name:'search'}) %> Quét giao dịch</button>
+        <button type="button" class="button" id="tx-scan-cancel" hidden>Dừng quét</button>
+      </div>
+      <input id="tx-scan-input" type="file" accept="image/jpeg,image/png,image/webp" hidden>
+      <p class="tx-scan-hint">Chọn ảnh hóa đơn hoặc ảnh giao dịch. Ảnh được đọc ngay trên thiết bị.</p>
+      <p id="tx-scan-status" class="tx-scan-status" role="status" hidden></p>
+      <p id="tx-scan-duplicate" class="tx-scan-status tx-scan-warning" role="status" hidden></p>
+    </section>
     <fieldset class="tx-kind">
       <legend class="tx-sr-only">Loại giao dịch</legend>
       <label><input type="radio" name="kind" value="expense" checked><span>Khoản chi</span></label>
@@ -77,7 +94,14 @@
         <small id="tx-field-categoryId" class="finance-error" hidden></small>
         <button class="tx-create-category" type="button" id="tx-editor-new-category">+ Tạo danh mục</button>
       </div>
-      <label>Ví<select name="walletId" required aria-describedby="tx-field-walletId"></select><small id="tx-field-walletId" class="finance-error" hidden></small></label>
+      <label>Hình thức thanh toán<select name="paymentMethod"></select></label>
+      <label id="tx-wallet-field">Ví<select name="walletId" required aria-describedby="tx-field-walletId"></select></label>
+      <p class="tx-field-wide tx-wallet-note" id="tx-wallet-auto" role="status" hidden></p>
+      <div class="tx-field-wide tx-wallet-note" id="tx-wallet-missing" hidden>
+        <p id="tx-wallet-missing-text"></p>
+        <button class="button" id="tx-create-wallet" type="button"></button>
+      </div>
+      <small id="tx-field-walletId" class="tx-field-wide finance-error" hidden></small>
       <label class="tx-field-wide">Ngày giao dịch<input name="date" type="text" data-date placeholder="dd/mm/yy" required aria-describedby="tx-field-date"><small id="tx-field-date" class="finance-error" hidden></small></label>
       <label class="tx-field-wide"><span>Ghi chú <span class="tx-optional">tùy chọn</span></span><textarea name="note" maxlength="500" rows="2" placeholder="Ví dụ: Ăn trưa" aria-describedby="tx-field-note"></textarea><small id="tx-field-note" class="finance-error" hidden></small></label>
     </div>
@@ -117,7 +141,11 @@
   <form id="tx-category-form" class="finance-stack">
     <div class="finance-fields">
       <label>Tên danh mục<input name="name" maxlength="80" required autofocus></label>
-      <label>Loại danh mục<select name="kind"><option value="expense">Khoản chi</option><option value="income">Khoản thu</option></select></label>
+      <label id="tx-category-kind-choice">Loại danh mục<select name="kind"><option value="expense">Khoản chi</option><option value="income">Khoản thu</option></select></label>
+      <div class="tx-category-kind-fixed" id="tx-category-kind-fixed" hidden>
+        <span>Loại danh mục</span>
+        <strong id="tx-category-kind-value"></strong>
+      </div>
     </div>
     <%- include('../partials/app/category-icon-picker') %>
     <p class="finance-error" role="alert" hidden></p>
@@ -125,3 +153,7 @@
   </form>
 </dialog>
 <script type="module" src="/js/transactions.js"></script>
+<dialog class="finance-dialog tx-dialog" id="tx-create-wallet-dialog" aria-labelledby="tx-create-wallet-title">
+  <h2 id="tx-create-wallet-title">Tạo ví</h2>
+  <form class="finance-stack"><label>Tên ví<input name="name" required maxlength="80"></label><label id="tx-create-wallet-bank">Tên ngân hàng (tùy chọn)<input name="bankName" maxlength="100"></label><label>Số dư ban đầu (VND)<input name="openingAmount" required data-money value="0" inputmode="numeric"></label><p role="alert" class="finance-error" hidden></p><div class="finance-actions"><button type="submit" class="button app-primary">Lưu ví</button><button type="button" class="button" data-close>Hủy</button></div></form>
+</dialog>

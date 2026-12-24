@@ -11,7 +11,7 @@ Node.js + Express, MySQL/MariaDB qua mysql2/promise. Frontend EJS hiện tại �
 - validators/: quy tắc email/SĐT/mật khẩu, dùng chung với browser qua shared/auth-policy.mjs.
 - routes/, controllers/: HTTP API và trang recovery tương thích giao diện cũ.
 - middleware/: CSRF, CORS đúng origin, rate limits, kiểm tra session, lỗi JSON an toàn.
-- services/: bcrypt cost 12, xác minh Argon2id, token SHA-256 và Nodemailer SMTP.
+- services/: bcrypt cost 12, xác minh Argon2id, token SHA-256 và Nodemailer SMTP. MAIL_PROVIDER chọn gmail/resend/smtp cho cả OTP và quên mật khẩu; Gmail dùng STARTTLS bắt buộc trên smtp.gmail.com:587 và Google App Password.
 - services/onboarding.js: state, hồ sơ, OTP HMAC và hoàn tất qua procedure; services/sms.js: adapter Twilio bật bằng cấu hình.
 - middleware/onboarding.js: gate trang/API nghiệp vụ, dùng trạng thái từ database.
 - routes/onboarding.js: các API GET/PUT/POST có session, CSRF và rate limit.

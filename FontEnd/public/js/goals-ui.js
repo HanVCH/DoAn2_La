@@ -20,10 +20,8 @@ function goalProgress(goal) {
     missing:target>saved ? target-saved : 0n};
 }
 
-function goalDetails(goal,missing) {
+function goalValues(rows) {
   const values = element('dl',undefined,'goal-card-values');
-  const rows = [['Mục tiêu',vnd(goal.targetAmount)],['Đã dành',vnd(goal.savedAmount)],['Còn thiếu',vnd(missing)]];
-  if (goal.dueDate) rows.push(['Hạn hoàn thành',financeDate(goal.dueDate)]);
   for (const [label,value] of rows) {
     const row = element('div');
     row.append(element('dt',label),element('dd',value));
@@ -32,9 +30,25 @@ function goalDetails(goal,missing) {
   return values;
 }
 
+function goalDetails(goal,missing) {
+  const rows = [['Mục tiêu',vnd(goal.targetAmount)],['Đã dành',vnd(goal.savedAmount)],['Còn thiếu',vnd(missing)]];
+  if (goal.dueDate) rows.push(['Hạn hoàn thành',financeDate(goal.dueDate)]);
+  return goalValues(rows);
+}
+
+function goalSources({cash,bank,otherWallets,unallocated}) {
+  const rows = [['Tiền mặt',vnd(cash)],['Chuyển khoản',vnd(bank)]];
+  if (BigInt(otherWallets)>0n) rows.push(['Ví khác',vnd(otherWallets)]);
+  if (BigInt(unallocated)>0n) rows.push(['Chưa gắn với ví',vnd(unallocated)]);
+  const section = element('section',undefined,'goal-sources');
+  section.append(element('h3','Đã dành theo nguồn'),goalValues(rows));
+  return section;
+}
+
 function goalActions(goal,actions) {
   const controls = element('div',undefined,'finance-actions goal-card-actions');
-  for (const [action,label] of [['savings','Thêm tiền vào hũ'],['edit','Sửa hũ'],['remove','Xóa hũ']]) {
+  for (const [action,label] of [['savings','Thêm tiền vào hũ'],['withdraw','Rút tiền về ví'],['history','Lịch sử đóng góp'],['edit','Sửa hũ'],['remove','Xóa hũ']]) {
+    if(!actions[action])continue;
     const button = element('button',label,'button');
     button.type = 'button';
     button.addEventListener('click',()=>actions[action](goal));
@@ -60,6 +74,7 @@ export function renderGoals(container,goals,actions) {
     item.append(title,bar,meta);
     if (actions) {
       item.append(goalDetails(goal,missing));
+      if (goal.savedBySource) item.append(goalSources(goal.savedBySource));
       if (goal.note) item.append(element('p',goal.note,'goal-card-note'));
       item.append(goalActions(goal,actions));
     }

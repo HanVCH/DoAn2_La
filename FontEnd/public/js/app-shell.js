@@ -8,6 +8,7 @@ const menuButton = document.querySelector('#menu-toggle'), overlay = document.qu
 const accountButton = document.querySelector('#account-toggle'), accountMenu = document.querySelector('#account-menu');
 const logoutButton = document.querySelector('#logout-button');
 const mobile = matchMedia('(max-width: 1050px)');
+const usesDrawer = ()=>mobile.matches || document.body.classList.contains('settings-page');
 let checking = false, drawerOpen = false, previousFocus = null, loggingOut = false;
 
 function internalPath(value) { return typeof value === 'string' && value.startsWith('/') && !value.startsWith('//') && !/[\\\s\u0000-\u001f]/.test(value); }
@@ -53,13 +54,13 @@ document.addEventListener('click',event=>{if(!event.target.closest('.account-dro
 document.addEventListener('focusin',event=>{if(!event.target.closest('.account-dropdown') && !accountMenu.hidden)closeAccount(false);});
 
 function closeDrawer(restoreFocus=true) {
-  if(!drawerOpen){sidebar.inert=mobile.matches;return;}
+  if(!drawerOpen){sidebar.inert=usesDrawer();return;}
   drawerOpen=false;document.body.classList.remove('drawer-open');overlay.hidden=true;menuButton.setAttribute('aria-expanded','false');
-  sidebar.removeAttribute('role');sidebar.removeAttribute('aria-modal');workspace.inert=false;sidebar.inert=mobile.matches;
+  sidebar.removeAttribute('role');sidebar.removeAttribute('aria-modal');workspace.inert=false;sidebar.inert=usesDrawer();
   if(restoreFocus && previousFocus?.isConnected)previousFocus.focus();
 }
 function openDrawer() {
-  if(!mobile.matches)return;
+  if(!usesDrawer())return;
   closeAccount(false);previousFocus=document.activeElement;drawerOpen=true;sidebar.inert=false;workspace.inert=true;
   document.body.classList.add('drawer-open');overlay.hidden=false;menuButton.setAttribute('aria-expanded','true');
   sidebar.setAttribute('role','dialog');sidebar.setAttribute('aria-modal','true');
@@ -70,7 +71,7 @@ menuButton.addEventListener('click',openDrawer);
 overlay.addEventListener('click',()=>closeDrawer());
 sidebar.querySelector('[data-close-drawer]').addEventListener('click',()=>closeDrawer());
 sidebar.querySelectorAll('a').forEach(link=>link.addEventListener('click',()=>closeDrawer(false)));
-mobile.addEventListener('change',()=>{closeDrawer(false);sidebar.inert=mobile.matches;});
+mobile.addEventListener('change',()=>closeDrawer(false));
 document.addEventListener('keydown',event=>{
   if(event.key==='Escape'){
     if(drawerOpen){event.preventDefault();closeDrawer();}
@@ -83,7 +84,7 @@ document.addEventListener('keydown',event=>{
     else if(!event.shiftKey && document.activeElement===last){event.preventDefault();first.focus();}
   }
 });
-sidebar.inert=mobile.matches;
+sidebar.inert=usesDrawer();
 logoutButton.addEventListener('click',async()=>{
   if(loggingOut)return;
   loggingOut=true;logoutButton.disabled=true;logoutButton.querySelector('span').textContent='Đang đăng xuất…';

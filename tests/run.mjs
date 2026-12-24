@@ -27,7 +27,12 @@ async function stopChild(child) {
 try {
   if (!bin) throw new Error('Không tìm thấy MariaDB. Đặt MARIADB_BIN tới thư mục bin của XAMPP để chạy test biệt lập.');
   const port = await new Promise(resolve => { const s = net.createServer(); s.listen(0, '127.0.0.1', () => { const p = s.address().port; s.close(() => resolve(p)); }); });
-  const data = path.join(root, 'artifacts/test-data/mariadb');
+  // Use a fresh isolated directory when the installed MariaDB version changes.
+  const data = process.env.TEST_DB_DATA_DIR
+    ? path.resolve(root, process.env.TEST_DB_DATA_DIR) : path.join(root, 'artifacts/test-data/mariadb');
+  const allowedDataRoot = path.join(root, 'artifacts/test-data');
+  const relativeData = path.relative(allowedDataRoot, data);
+  if (!relativeData || relativeData.startsWith('..') || path.isAbsolute(relativeData)) throw new Error('TEST_DB_DATA_DIR phải nằm bên trong artifacts/test-data.');
   mkdirSync(path.dirname(data), { recursive: true });
   if (!existsSync(path.join(data, 'mysql'))) {
     const code = await run(path.join(bin, process.platform === 'win32' ? 'mysql_install_db.exe' : 'mariadb-install-db'), [`--datadir=${data}`, `--port=${port}`, '--silent']);
@@ -49,7 +54,10 @@ try {
   testDatabase = { host: '127.0.0.1', port, user: 'root', password: '' };
   console.log('MariaDB test biệt lập đã sẵn sàng; không kết nối database người dùng.');
   let code = 0;
-  if (['all', 'backend'].includes(mode)) code = await run(process.execPath, ['--test', '--test-concurrency=1', 'tests/backend/*.test.mjs'], env);
+  if (['all', 'backend'].includes(mode)) {
+    const backendFiles=mode==='backend'&&process.argv.length>3?process.argv.slice(3):['tests/backend/*.test.mjs'];
+    code=await run(process.execPath,['--test','--test-concurrency=1',...backendFiles],env);
+  }
   if (!code && mode !== 'backend') {
     // Own the server directly. IPC shutdown works on Windows without taskkill
     // or process-tree permissions and allows the fixture to release SQL/SMTP.
